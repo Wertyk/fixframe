@@ -7,7 +7,7 @@ Say what broke and get a repair screen. No chat.
   <img src="docs/screenshots/stop-390.png" width="25%" align="top" alt="Phone showing the stop screen for a reported hazard">
 </p>
 
-[Demo video (MP4, 55 s)](FixFrame-demo.mp4) · [Pitch deck (PDF)](FixFrame-pitch.pdf)
+[Demo video (MP4, 66 s)](FixFrame-demo.mp4) · [Pitch deck (PDF)](FixFrame-pitch.pdf)
 
 ## What it does
 
