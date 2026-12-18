@@ -1,0 +1,5 @@
+root = RepairScreen("Loose drawer pull", [gate, plan])
+gate = SafetyGate("general", ["The drawer is empty", "The drawer is on a stable surface"], $safe)
+steps = ["Hold the pull in place", "Tighten the screw", "Test the pull"]
+clips = Query("video_moments", {task: "tighten drawer pull", steps: steps}, {items: []})
+plan = RepairSteps(steps, clips.items, $safe)

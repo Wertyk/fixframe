@@ -1,0 +1,76 @@
+[project]
+name = "fixframe-api"
+version = "0.1.0"
+requires-python = ">=3.15"
+dependencies = [
+    "fastapi>=0.168.2",
+    "httpx>=0.29.0",
+    "ollama>=0.6.5",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.36",
+    "uvicorn>=0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "import-linter>=2.18",
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+target-version = "py315"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
+
+[tool.mypy]
+strict = true
+files = ["app", "tests"]
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_typed = true
+init_forbid_extra = true
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Dependencies point inward and adapters stay independent"
+type = "layers"
+containers = ["app"]
+exhaustive = true
+layers = [
+    "main",
+    "container",
+    "presentation | infrastructure",
+    "application",
+    "domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain and application stay independent of frameworks and I/O adapters"
+type = "forbidden"
+source_modules = ["app.domain", "app.application"]
+forbidden_modules = [
+    "fastapi",
+    "starlette",
+    "pydantic",
+    "pydantic_settings",
+    "httpx",
+    "httpx2",
+    "ollama",
+    "sqlite3",
+]

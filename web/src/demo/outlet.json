@@ -1,0 +1,258 @@
+{
+  "input": {
+    "text": "My bathroom outlet is dead and pressing reset on it did not help"
+  },
+  "events": [
+    { "ms": 393, "type": "text", "value": "root" },
+    {
+      "ms": 418,
+      "type": "text",
+      "value": " = RepairScreen(\"Dead bathroom outlet\", [diagnosis"
+    },
+    { "ms": 471, "type": "text", "value": ", gate, plan, pros])\n$" },
+    {
+      "ms": 494,
+      "type": "text",
+      "value": "safe = false\ndiagnosis = Diagnosis"
+    },
+    {
+      "ms": 522,
+      "type": "text",
+      "value": "(\"Outlet still dead after reset\", \""
+    },
+    {
+      "ms": 599,
+      "type": "text",
+      "value": "You pressed reset and the outlet stayed dead. The"
+    },
+    { "ms": 634, "type": "text", "value": " cause is not clear from here. Is" },
+    {
+      "ms": 677,
+      "type": "text",
+      "value": " the outlet a GFCI with its own test"
+    },
+    {
+      "ms": 738,
+      "type": "text",
+      "value": " and reset buttons, and are other outlets or"
+    },
+    {
+      "ms": 790,
+      "type": "text",
+      "value": " lights on the same circuit also out?\", [\"It"
+    },
+    { "ms": 813, "type": "text", "value": " is a GFCI outlet\", \"It" },
+    {
+      "ms": 852,
+      "type": "text",
+      "value": " is a plain outlet\", \"Other things"
+    },
+    {
+      "ms": 902,
+      "type": "text",
+      "value": " on the circuit are also dead\", \"Not"
+    },
+    {
+      "ms": 917,
+      "type": "text",
+      "value": " sure\"])\ngate = SafetyGate(\"electric"
+    },
+    { "ms": 967, "type": "text", "value": "ity\", [\"The outlet is not warm" },
+    {
+      "ms": 1007,
+      "type": "text",
+      "value": ", discolored or scorched\", \"There"
+    },
+    {
+      "ms": 1073,
+      "type": "text",
+      "value": " is no burning smell or buzzing at the outlet\", \"No water"
+    },
+    {
+      "ms": 1136,
+      "type": "text",
+      "value": " is touching the outlet or the area around"
+    },
+    {
+      "ms": 1173,
+      "type": "text",
+      "value": " it\", \"I will not remove the cover plate"
+    },
+    {
+      "ms": 1198,
+      "type": "text",
+      "value": " or open the outlet\"], $safe)\nplan"
+    },
+    {
+      "ms": 1234,
+      "type": "text",
+      "value": " = RepairSteps(steps, clips.items, $safe)\npro"
+    },
+    {
+      "ms": 1272,
+      "type": "text",
+      "value": "s = ProList(local.items)\nsteps = [\""
+    },
+    {
+      "ms": 1339,
+      "type": "text",
+      "value": "Press test then reset firmly on the GFCI outlet"
+    },
+    {
+      "ms": 1379,
+      "type": "text",
+      "value": " if it has its own buttons\", \"Check the"
+    },
+    {
+      "ms": 1444,
+      "type": "text",
+      "value": " GFCI outlets elsewhere in the bathroom and nearby"
+    },
+    {
+      "ms": 1523,
+      "type": "text",
+      "value": " rooms and reset any that are tripped\", \"Look"
+    },
+    {
+      "ms": 1573,
+      "type": "text",
+      "value": " in the electrical panel for a tripped breaker and switch"
+    },
+    {
+      "ms": 1629,
+      "type": "text",
+      "value": " it fully off then back on\", \"Plug a lamp"
+    },
+    {
+      "ms": 1654,
+      "type": "text",
+      "value": " or phone charger into the outlet to confirm"
+    },
+    {
+      "ms": 1694,
+      "type": "text",
+      "value": " whether it now has power\"]\nclips = Query"
+    },
+    { "ms": 1723, "type": "text", "value": "(\"video_moments\", {task" },
+    { "ms": 1767, "type": "text", "value": ": \"troubleshoot a dead bathroom" },
+    {
+      "ms": 1813,
+      "type": "text",
+      "value": " outlet by resetting GFCI outlets and a"
+    },
+    {
+      "ms": 1852,
+      "type": "text",
+      "value": " tripped breaker\", steps: steps}, {items"
+    },
+    {
+      "ms": 1897,
+      "type": "text",
+      "value": ": []})\nlocal = Query(\"find_pros\", {"
+    },
+    {
+      "ms": 1931,
+      "type": "text",
+      "value": "trade: \"electrician\"}, {items: []})"
+    },
+    { "ms": 2024, "type": "done" }
+  ],
+  "tools": [
+    {
+      "tool": "video_moments",
+      "args": {
+        "task": "troubleshoot a dead bathroom outlet by resetting GFCI outlets and a tripped breaker",
+        "steps": [
+          "Press test then reset firmly on the GFCI outlet if it has its own buttons",
+          "Check the GFCI outlets elsewhere in the bathroom and nearby rooms and reset any that are tripped",
+          "Look in the electrical panel for a tripped breaker and switch it fully off then back on",
+          "Plug a lamp or phone charger into the outlet to confirm whether it now has power"
+        ]
+      },
+      "result": {
+        "items": [],
+        "receipts": [
+          {
+            "provider": "sft",
+            "endpoint": "/free/youtube/search",
+            "micro_dollars": 0,
+            "ms": 25010,
+            "cached": false,
+            "shared": false,
+            "ok": false,
+            "estimated": true
+          }
+        ],
+        "error": {
+          "code": "timeout",
+          "message": "The provider took too long to answer."
+        }
+      }
+    },
+    {
+      "tool": "find_pros",
+      "args": { "trade": "electrician", "location": "78701" },
+      "result": {
+        "items": [
+          {
+            "id": "ChIJD0dEBubORIYR2JhgyxVMkQA",
+            "title": "TruTec Electric",
+            "rating": 4.9,
+            "reviews": 1166,
+            "phone": "(512) 641-5311",
+            "url": "https://www.trutecelectric.com/",
+            "address": "501 Pedernales St Ste 1A, Austin, TX 78702"
+          },
+          {
+            "id": "ChIJ61dI0lZnAYAR4TlJ_8y_v-c",
+            "title": "DC Electric",
+            "rating": 5,
+            "reviews": 566,
+            "phone": "(512) 489-0346",
+            "url": "https://www.calldcelectrical.com/",
+            "address": "3906 N Lamar Blvd #204AB, Austin, TX 78756"
+          },
+          {
+            "id": "ChIJl8Y0TV_xMIgRPar8h_Hs4bY",
+            "title": "U.S. Electric Contractors",
+            "rating": 5,
+            "reviews": 278,
+            "phone": "(512) 737-8284",
+            "url": null,
+            "address": "1515 E Cesar Chavez St Ste 100, Austin, TX 78702"
+          },
+          {
+            "id": "ChIJoyoLqh-1RIYRCYFu70kM8iI",
+            "title": "Hoffman Electric Company",
+            "rating": 5,
+            "reviews": 27,
+            "phone": "(737) 276-3769",
+            "url": null,
+            "address": "1103 S 8th St, Austin, TX 78704"
+          },
+          {
+            "id": "ChIJV_JvGRG1RIYRBLzqFbrwg2w",
+            "title": "Home Electrician",
+            "rating": 5,
+            "reviews": 16,
+            "phone": "(737) 204-1435",
+            "url": null,
+            "address": "2323 San Antonio St, Austin, TX 78705"
+          }
+        ],
+        "receipts": [
+          {
+            "provider": "litescrape",
+            "endpoint": "/google/maps",
+            "micro_dollars": 0,
+            "ms": 0,
+            "cached": true,
+            "shared": false,
+            "ok": true,
+            "estimated": false
+          }
+        ]
+      }
+    }
+  ]
+}

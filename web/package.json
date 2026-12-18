@@ -1,0 +1,44 @@
+{
+  "name": "fixframe-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "biome check --error-on-warnings . ../evals/*.ts ../evals/cases.json ../evals/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p ../evals",
+    "layers": "depcruise --config .dependency-cruiser.mjs src",
+    "test": "vitest run && node --test ../evals/*.test.ts",
+    "openui": "openui --no-telemetry",
+    "generate": "sh scripts/generate.sh",
+    "check-generated": "sh scripts/generate.sh --check",
+    "record": "node scripts/record.ts",
+    "eval": "node ../evals/run.ts"
+  },
+  "dependencies": {
+    "@openuidev/lang-core": "1.3.1",
+    "@openuidev/react-lang": "1.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@openuidev/cli": "0.6.6",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "dependency-cruiser": "^18.9.1",
+    "jsdom": "^31.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

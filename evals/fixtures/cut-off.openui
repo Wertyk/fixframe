@@ -1,0 +1,2 @@
+root = RepairScreen("Door", [d])
+d = Diagnosis("Loose hinge", "The hinge is

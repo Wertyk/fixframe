@@ -1,0 +1,12 @@
+{
+  "input": { "text": "It smells like gas in my kitchen" },
+  "events": [
+    {
+      "ms": 18,
+      "type": "text",
+      "value": "root = RepairScreen(\"Stop\", [warning])\nwarning = StopScreen(\"Leave now and keep everyone out. Don't switch lights or appliances on or off and don't use a flame. Call your gas company's emergency line or 911 from outside.\", \"gas\")"
+    },
+    { "ms": 18, "type": "done" }
+  ],
+  "tools": []
+}

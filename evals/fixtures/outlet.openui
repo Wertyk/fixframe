@@ -1,0 +1,15 @@
+root = RepairScreen("Dead bathroom outlet", [diagnosis, gate, plan, parts, choice, pros])
+$safe = false
+$part = null
+$quote = null
+$hour = null
+diagnosis = Diagnosis("Outlet still dead after reset", "A GFCI that will not reset can mean a failed device or a supply problem upstream. The cause is not confirmed from here, and checking the wiring behind the outlet needs an electrician.", ["Reset button feels loose", "Other outlets on the same wall are dead", "Only this outlet is dead"])
+gate = SafetyGate("electricity", ["The outlet is not warm, discolored or buzzing", "No burning smell anywhere near the outlet", "Hands are dry and the area is dry"], $safe)
+plan = RepairSteps(steps, clips.items, $safe)
+parts = PartsList(found.items, $part)
+choice = DiyOrPro(found.items, $quote, $hour, $part)
+pros = ProList(local.items)
+steps = ["Press reset firmly until it clicks", "Test with a lamp or phone charger", "Try the other GFCI outlets nearby", "Note whether the breaker tripped", "Stop and call an electrician if it stays dead"]
+clips = Query("video_moments", {task: "reset a bathroom GFCI outlet that stays dead", steps: steps}, {items: []})
+found = Query("find_parts", {query: "replacement GFCI outlet"}, {items: []})
+local = Query("find_pros", {trade: "electrician"}, {items: []})

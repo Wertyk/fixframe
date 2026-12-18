@@ -1,0 +1,53 @@
+{
+  "input": { "text": "My drawer knob is loose. (Synthetic example)" },
+  "events": [
+    {
+      "ms": 100,
+      "type": "text",
+      "value": "root = RepairScreen(\"Loose drawer knob\", [issue, parts])\n"
+    },
+    {
+      "ms": 250,
+      "type": "text",
+      "value": "issue = Diagnosis(\"Possible loose screw\", \"Which part moves?\", [\"The knob\", \"The drawer front\"])\n"
+    },
+    {
+      "ms": 550,
+      "type": "text",
+      "value": "found = Query(\"find_parts\", {query: \"drawer knob\"}, {items: []})\nparts = PartsList(found.items, $part)"
+    },
+    { "ms": 600, "type": "done" }
+  ],
+  "tools": [
+    {
+      "tool": "find_parts",
+      "args": { "query": "drawer knob" },
+      "result": {
+        "items": [
+          {
+            "id": "sample",
+            "title": "Round drawer knob",
+            "price": 4,
+            "currency": "USD",
+            "brand": null,
+            "url": "",
+            "image": null,
+            "store": "Walmart"
+          }
+        ],
+        "receipts": [
+          {
+            "provider": "sample",
+            "endpoint": "/walmart/search",
+            "micro_dollars": 45,
+            "ms": 52,
+            "cached": false,
+            "shared": false,
+            "ok": true,
+            "estimated": false
+          }
+        ]
+      }
+    }
+  ]
+}

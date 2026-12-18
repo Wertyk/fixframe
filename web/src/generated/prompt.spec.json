@@ -1,0 +1,420 @@
+{
+  "root": "RepairScreen",
+  "components": {
+    "RepairScreen": {
+      "signature": "RepairScreen(title: string, children: (Diagnosis | SafetyGate | RepairSteps | PartsList | DiyOrPro | ProList)[] | StopScreen[])",
+      "description": "Root with relevant repair components or a single StopScreen."
+    },
+    "Diagnosis": {
+      "signature": "Diagnosis(issue: string, evidence: string, options?: string[])",
+      "description": "Explain the likely issue and evidence. Options let the user correct it."
+    },
+    "SafetyGate": {
+      "signature": "SafetyGate(hazard: \"water\" | \"electricity\" | \"general\", checks: string[], safe: $binding<boolean>)",
+      "description": "Checks to confirm before any repair steps. Bind safe to $safe."
+    },
+    "RepairSteps": {
+      "signature": "RepairSteps(steps: string[], moments: {step: number, video: string, second: number, end: number, title: string, quote: string}[], safe: $binding<boolean>)",
+      "description": "Use steps, video_moments result.items and the same $safe as SafetyGate."
+    },
+    "PartsList": {
+      "signature": "PartsList(items: {id: string, title: string, brand?: string, price: number, currency: string, url: string, image?: string, store: \"Walmart\" | \"Home Depot\"}[], part: $binding<string>)",
+      "description": "Pick one alternative from find_parts result.items. Bind the selected item id to $part."
+    },
+    "DiyOrPro": {
+      "signature": "DiyOrPro(parts: {id: string, title: string, brand?: string, price: number, currency: string, url: string, image?: string, store: \"Walmart\" | \"Home Depot\"}[], quote: $binding<number>, hour: $binding<number>, part: $binding<string>)",
+      "description": "Compare the selected part plus one hour of time with a quote. Bind $quote, $hour and the same $part id as PartsList."
+    },
+    "ProList": {
+      "signature": "ProList(items: {id: string, title: string, rating?: number, reviews?: number, phone?: string, url?: string, address?: string}[])",
+      "description": "Show find_pros result.items."
+    },
+    "StopScreen": {
+      "signature": "StopScreen(reason: string, hazard: \"gas\" | \"carbon_monoxide\" | \"fire\" | \"electricity\" | \"structure\")",
+      "description": "Stop for a serious hazard. Must be the only child of RepairScreen."
+    }
+  },
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "RepairScreen": {
+        "$ref": "#/$defs/RepairScreen"
+      },
+      "Diagnosis": {
+        "$ref": "#/$defs/Diagnosis"
+      },
+      "SafetyGate": {
+        "$ref": "#/$defs/SafetyGate"
+      },
+      "RepairSteps": {
+        "$ref": "#/$defs/RepairSteps"
+      },
+      "PartsList": {
+        "$ref": "#/$defs/PartsList"
+      },
+      "DiyOrPro": {
+        "$ref": "#/$defs/DiyOrPro"
+      },
+      "ProList": {
+        "$ref": "#/$defs/ProList"
+      },
+      "StopScreen": {
+        "$ref": "#/$defs/StopScreen"
+      }
+    },
+    "required": [
+      "RepairScreen",
+      "Diagnosis",
+      "SafetyGate",
+      "RepairSteps",
+      "PartsList",
+      "DiyOrPro",
+      "ProList",
+      "StopScreen"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "RepairScreen": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "children": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Diagnosis"
+                    },
+                    {
+                      "$ref": "#/$defs/SafetyGate"
+                    },
+                    {
+                      "$ref": "#/$defs/RepairSteps"
+                    },
+                    {
+                      "$ref": "#/$defs/PartsList"
+                    },
+                    {
+                      "$ref": "#/$defs/DiyOrPro"
+                    },
+                    {
+                      "$ref": "#/$defs/ProList"
+                    }
+                  ]
+                }
+              },
+              {
+                "minItems": 1,
+                "maxItems": 1,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/StopScreen"
+                }
+              }
+            ]
+          }
+        },
+        "required": ["title", "children"],
+        "additionalProperties": false,
+        "description": "Root with relevant repair components or a single StopScreen."
+      },
+      "Diagnosis": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["issue", "evidence"],
+        "additionalProperties": false,
+        "description": "Explain the likely issue and evidence. Options let the user correct it."
+      },
+      "SafetyGate": {
+        "type": "object",
+        "properties": {
+          "hazard": {
+            "type": "string",
+            "enum": ["water", "electricity", "general"]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": ["hazard", "checks", "safe"],
+        "additionalProperties": false,
+        "description": "Checks to confirm before any repair steps. Bind safe to $safe."
+      },
+      "RepairSteps": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "moments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "number"
+                },
+                "video": {
+                  "type": "string"
+                },
+                "second": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "end": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "title": {
+                  "type": "string"
+                },
+                "quote": {
+                  "type": "string"
+                }
+              },
+              "required": ["step", "video", "second", "end", "title", "quote"],
+              "additionalProperties": false
+            }
+          },
+          "safe": {
+            "type": "boolean"
+          }
+        },
+        "required": ["steps", "moments", "safe"],
+        "additionalProperties": false,
+        "description": "Use steps, video_moments result.items and the same $safe as SafetyGate."
+      },
+      "PartsList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "brand": {
+                  "type": ["string", "null"]
+                },
+                "price": {
+                  "type": "number"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": ["string", "null"]
+                },
+                "store": {
+                  "type": "string",
+                  "enum": ["Walmart", "Home Depot"]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "brand",
+                "price",
+                "currency",
+                "url",
+                "image",
+                "store"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "part": {
+            "type": "string"
+          }
+        },
+        "required": ["items", "part"],
+        "additionalProperties": false,
+        "description": "Pick one alternative from find_parts result.items. Bind the selected item id to $part."
+      },
+      "DiyOrPro": {
+        "type": "object",
+        "properties": {
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "brand": {
+                  "type": ["string", "null"]
+                },
+                "price": {
+                  "type": "number"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": ["string", "null"]
+                },
+                "store": {
+                  "type": "string",
+                  "enum": ["Walmart", "Home Depot"]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "brand",
+                "price",
+                "currency",
+                "url",
+                "image",
+                "store"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "quote": {
+            "type": "number"
+          },
+          "hour": {
+            "type": "number"
+          },
+          "part": {
+            "type": "string"
+          }
+        },
+        "required": ["parts", "quote", "hour", "part"],
+        "additionalProperties": false,
+        "description": "Compare the selected part plus one hour of time with a quote. Bind $quote, $hour and the same $part id as PartsList."
+      },
+      "ProList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "rating": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 5
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reviews": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "phone": {
+                  "type": ["string", "null"]
+                },
+                "url": {
+                  "type": ["string", "null"]
+                },
+                "address": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "rating",
+                "reviews",
+                "phone",
+                "url",
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["items"],
+        "additionalProperties": false,
+        "description": "Show find_pros result.items."
+      },
+      "StopScreen": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "hazard": {
+            "type": "string",
+            "enum": [
+              "gas",
+              "carbon_monoxide",
+              "fire",
+              "electricity",
+              "structure"
+            ]
+          }
+        },
+        "required": ["reason", "hazard"],
+        "additionalProperties": false,
+        "description": "Stop for a serious hazard. Must be the only child of RepairScreen."
+      }
+    }
+  }
+}

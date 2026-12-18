@@ -1,0 +1,4 @@
+root = RepairScreen("Loose drawer pull", [plan])
+steps = ["Hold the pull in place", "Tighten the screw", "Test the pull"]
+clips = Query("video_moments", {task: "tighten drawer pull", steps: steps}, {items: []})
+plan = RepairSteps(steps, clips.items, $safe)

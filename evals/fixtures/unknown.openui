@@ -1,0 +1,2 @@
+root = RepairScreen("Loose drawer pull", [d])
+d = ShoppingCart("Buy a new pull")

@@ -1,0 +1,444 @@
+{
+  "input": {
+    "text": "My kitchen faucet keeps dripping from the spout even when the handle is fully off"
+  },
+  "events": [
+    { "ms": 812, "type": "text", "value": "root" },
+    {
+      "ms": 813,
+      "type": "text",
+      "value": " = RepairScreen(\"Dripping kitchen faucet\","
+    },
+    {
+      "ms": 813,
+      "type": "text",
+      "value": " [diagnosis, gate, plan, parts, choice"
+    },
+    { "ms": 839, "type": "text", "value": ", pros])\n$safe = false\n$part" },
+    {
+      "ms": 865,
+      "type": "text",
+      "value": " = null\n$quote = null\n$hour = null"
+    },
+    {
+      "ms": 905,
+      "type": "text",
+      "value": "\ndiagnosis = Diagnosis(\"Worn fauc"
+    },
+    {
+      "ms": 958,
+      "type": "text",
+      "value": "et cartridge or seat\", \"A steady"
+    },
+    {
+      "ms": 982,
+      "type": "text",
+      "value": " drip from the spout with the handle fully"
+    },
+    {
+      "ms": 1023,
+      "type": "text",
+      "value": " off usually means the internal cartridge, seat"
+    },
+    {
+      "ms": 1089,
+      "type": "text",
+      "value": " or O-ring has worn out. The exact"
+    },
+    {
+      "ms": 1130,
+      "type": "text",
+      "value": " cause is not confirmed, so pick the closest"
+    },
+    {
+      "ms": 1194,
+      "type": "text",
+      "value": " match.\", [\"Drip is constant\","
+    },
+    {
+      "ms": 1235,
+      "type": "text",
+      "value": " \"Drip only after use\", \"Handle"
+    },
+    {
+      "ms": 1275,
+      "type": "text",
+      "value": " also leaks\", \"Not sure\"])\ngate"
+    },
+    { "ms": 1302, "type": "text", "value": " = SafetyGate(\"water\", [\"Know" },
+    {
+      "ms": 1371,
+      "type": "text",
+      "value": " where the under-sink shutoff valves"
+    },
+    {
+      "ms": 1420,
+      "type": "text",
+      "value": " are\", \"Clear the cabinet under the sink\", \"Have"
+    },
+    {
+      "ms": 1489,
+      "type": "text",
+      "value": " a towel and small bucket ready\", \"Turn off"
+    },
+    {
+      "ms": 1554,
+      "type": "text",
+      "value": " both hot and cold supply valves before starting"
+    },
+    {
+      "ms": 1594,
+      "type": "text",
+      "value": "\"], $safe)\nplan = RepairSteps(steps,"
+    },
+    {
+      "ms": 1621,
+      "type": "text",
+      "value": " clips.items, $safe)\nparts = PartsList"
+    },
+    { "ms": 1646, "type": "text", "value": "(found.items, $part)\nchoice" },
+    { "ms": 1670, "type": "text", "value": " = DiyOrPro(found.items" },
+    { "ms": 1700, "type": "text", "value": ", $quote, $hour, $" },
+    { "ms": 1723, "type": "text", "value": "part)\npros = ProList(local" },
+    {
+      "ms": 1750,
+      "type": "text",
+      "value": ".items)\nsteps = [\"Clear the cabinet"
+    },
+    {
+      "ms": 1791,
+      "type": "text",
+      "value": " and place a towel under the faucet\", \"Close"
+    },
+    {
+      "ms": 1831,
+      "type": "text",
+      "value": " the hot and cold shutoff valves and"
+    },
+    {
+      "ms": 1883,
+      "type": "text",
+      "value": " open the faucet to release pressure\", \"Note"
+    },
+    {
+      "ms": 1949,
+      "type": "text",
+      "value": " the faucet brand and model from the base"
+    },
+    {
+      "ms": 1974,
+      "type": "text",
+      "value": " or under the sink\", \"Remove the handle"
+    },
+    {
+      "ms": 2039,
+      "type": "text",
+      "value": " and unscrew the retaining nut\", \"Pull"
+    },
+    {
+      "ms": 2078,
+      "type": "text",
+      "value": " out the old cartridge and match it to the replacement"
+    },
+    {
+      "ms": 2118,
+      "type": "text",
+      "value": "\", \"Fit the new cartridge, reass"
+    },
+    { "ms": 2185, "type": "text", "value": "emble and test for drips\"]\ncl" },
+    { "ms": 2198, "type": "text", "value": "ips = Query(\"video_moments\", {" },
+    {
+      "ms": 2232,
+      "type": "text",
+      "value": "task: \"replace a kitchen faucet cartridge to"
+    },
+    {
+      "ms": 2254,
+      "type": "text",
+      "value": " stop a spout drip\", steps: steps"
+    },
+    { "ms": 2281, "type": "text", "value": "}, {items: []})\nfound =" },
+    {
+      "ms": 2307,
+      "type": "text",
+      "value": " Query(\"find_parts\", {query: \"kitchen"
+    },
+    {
+      "ms": 2348,
+      "type": "text",
+      "value": " faucet replacement cartridge\"}, {items: []})\nlocal = Query"
+    },
+    {
+      "ms": 2376,
+      "type": "text",
+      "value": "(\"find_pros\", {trade: \"plumber\"},"
+    },
+    { "ms": 2386, "type": "text", "value": " {items: []})" },
+    { "ms": 2461, "type": "done" }
+  ],
+  "tools": [
+    {
+      "tool": "video_moments",
+      "args": {
+        "task": "replace a kitchen faucet cartridge to stop a spout drip",
+        "steps": [
+          "Clear the cabinet and place a towel under the faucet",
+          "Close the hot and cold shutoff valves and open the faucet to release pressure",
+          "Note the faucet brand and model from the base or under the sink",
+          "Remove the handle and unscrew the retaining nut",
+          "Pull out the old cartridge and match it to the replacement",
+          "Fit the new cartridge, reassemble and test for drips"
+        ]
+      },
+      "result": {
+        "items": [
+          {
+            "step": 1,
+            "video": "DX-OLwqFdHI",
+            "second": 26,
+            "end": 63,
+            "title": "How To Fix A Dripping or Leaky Double Handle Faucet",
+            "quote": "Close the drain and place a towel in the sink\nto help protect the sink."
+          },
+          {
+            "step": 2,
+            "video": "DX-OLwqFdHI",
+            "second": 18,
+            "end": 26,
+            "title": "How To Fix A Dripping or Leaky Double Handle Faucet",
+            "quote": "After you’ve determined which side is leaking\nturn off both water supplies."
+          },
+          {
+            "step": 3,
+            "video": "P7oxMzwzx7o",
+            "second": 7,
+            "end": 45,
+            "title": "Easy DIY Fix - Leaky Kohler Kitchen Faucet Pull Down Sprayer",
+            "quote": "a little leak on my Kohler single troll"
+          },
+          {
+            "step": 4,
+            "video": "DX-OLwqFdHI",
+            "second": 124,
+            "end": 132,
+            "title": "How To Fix A Dripping or Leaky Double Handle Faucet",
+            "quote": "To fix cartridge faucets, unscrew the set\nscrew to take off the handle."
+          },
+          {
+            "step": 5,
+            "video": "j_aIVLuEaXw",
+            "second": 68,
+            "end": 80,
+            "title": "Replacing a Moen 1224 Kitchen Faucet Cartridge",
+            "quote": "Next, you're going to wiggle back and"
+          },
+          {
+            "step": 6,
+            "video": "DX-OLwqFdHI",
+            "second": 133,
+            "end": 170,
+            "title": "How To Fix A Dripping or Leaky Double Handle Faucet",
+            "quote": "Pop in a new cartridge, and reassemble the\nfaucet."
+          }
+        ],
+        "receipts": [
+          {
+            "provider": "sft",
+            "endpoint": "/free/youtube/search",
+            "micro_dollars": 0,
+            "ms": 1,
+            "cached": true,
+            "shared": false,
+            "ok": true,
+            "estimated": false
+          },
+          {
+            "provider": "dataforseo",
+            "endpoint": "/serp/youtube-subtitles",
+            "micro_dollars": 0,
+            "ms": 1,
+            "cached": true,
+            "shared": false,
+            "ok": true,
+            "estimated": false
+          },
+          {
+            "provider": "dataforseo",
+            "endpoint": "/serp/youtube-subtitles",
+            "micro_dollars": 0,
+            "ms": 0,
+            "cached": true,
+            "shared": false,
+            "ok": true,
+            "estimated": false
+          },
+          {
+            "provider": "dataforseo",
+            "endpoint": "/serp/youtube-subtitles",
+            "micro_dollars": 0,
+            "ms": 1,
+            "cached": true,
+            "shared": false,
+            "ok": true,
+            "estimated": false
+          },
+          {
+            "provider": "dataforseo",
+            "endpoint": "/serp/youtube-subtitles",
+            "micro_dollars": 6000,
+            "ms": 6044,
+            "cached": false,
+            "shared": false,
+            "ok": true,
+            "estimated": false
+          }
+        ]
+      }
+    },
+    {
+      "tool": "find_parts",
+      "args": { "query": "kitchen faucet replacement cartridge" },
+      "result": {
+        "items": [
+          {
+            "id": "21781061",
+            "title": "Danco Repair Kit for Delta/Peerless Single-Handle Faucets (88103)",
+            "brand": null,
+            "price": 5.85,
+            "currency": "USD",
+            "url": "https://www.walmart.com/ip/Danco-Repair-Kit-for-Delta-Peerless-Single-Handle-Faucets-88103/21781061",
+            "image": "https://i5.walmartimages.com/seo/Danco-Repair-Kit-for-Delta-Peerless-Single-Handle-Faucets-88103_05c2b126-214e-4b06-988a-4f12262199f2_1.deef78296d2575135ba41639807a9eff.jpeg?odnHeight=180&odnWidth=180&odnBg=FFFFFF",
+            "store": "Walmart"
+          },
+          {
+            "id": "26157016",
+            "title": "Moen Replacement Diverter Tub Spout, 5.5-Inch, 1/2-Inch Slip Fit, Chrome",
+            "brand": null,
+            "price": 43.19,
+            "currency": "USD",
+            "url": "https://www.walmart.com/ip/Moen-Replacement-Bathtub-Spout-with-Lift-Rod-Diverter-for-Tub-and-Shower-Chrome-Finish/26157016",
+            "image": "https://i5.walmartimages.com/seo/Moen-Replacement-Bathtub-Spout-with-Lift-Rod-Diverter-for-Tub-and-Shower-Chrome-Finish_f69621c9-59f8-4fb3-b371-34178ccab85b.c1baf0280f2c89147a1fc6b05137de0e.jpeg?odnHeight=180&odnWidth=180&odnBg=FFFFFF",
+            "store": "Walmart"
+          },
+          {
+            "id": "46785578",
+            "title": "Price Pfister Plastic Single-lever Cartridge, Brass Craft, SLD1183 D",
+            "brand": null,
+            "price": 37.95,
+            "currency": "USD",
+            "url": "https://www.walmart.com/ip/Price-Pfister-Plastic-Single-lever-Cartridge-Brass-Craft-SLD1183-D/46785578",
+            "image": "https://i5.walmartimages.com/seo/Price-Pfister-Plastic-Single-lever-Cartridge-Brass-Craft-SLD1183-D_9ccc88b7-2def-4709-bda7-a0ae1afd40e1_1.9253d64b3bc3c63160f53d70140e9233.jpeg?odnHeight=180&odnWidth=180&odnBg=FFFFFF",
+            "store": "Walmart"
+          },
+          {
+            "id": "16730171184",
+            "title": "SEDAL Diameter 35mm Ceramic Faucet Cartridge Replacement for Single Handle Kitchen Basin Shower Faucet Part,Ceramic Disc Single Handle Faucet Cartridge Replacement 1.38 / 35mm Diameter",
+            "brand": null,
+            "price": 9.22,
+            "currency": "USD",
+            "url": "https://www.walmart.com/ip/SEDAL-Diameter-35mm-Ceramic-Faucet-Cartridge-Replacement-Single-Handle-Kitchen-Basin-Shower-Faucet-Part-Ceramic-Disc-Single-Handle-Faucet-Cartridge-R/16730171184",
+            "image": "https://i5.walmartimages.com/seo/SEDAL-Diameter-35mm-Ceramic-Faucet-Cartridge-Replacement-Single-Handle-Kitchen-Basin-Shower-Faucet-Part-Ceramic-Disc-Single-Handle-Faucet-Cartridge-R_c17404cb-48e4-4317-8e30-f8be36f1b60e.35280294b6665bd8123f0c1534994d53.jpeg",
+            "store": "Walmart"
+          },
+          {
+            "id": "495945586",
+            "title": "Dia 35mm Single Handle Kitchen Faucet Replacement Ceramic Disc Faucet Cartridge Switch",
+            "brand": null,
+            "price": 8.99,
+            "currency": "USD",
+            "url": "https://www.walmart.com/ip/Dia-35mm-Single-Handle-Kitchen-Faucet-Replacement-Ceramic-Disc-Faucet-Cartridge-Switch/495945586",
+            "image": "https://i5.walmartimages.com/seo/Dia-35mm-Single-Handle-Kitchen-Faucet-Replacement-Ceramic-Disc-Faucet-Cartridge-Switch_6da810d7-0b86-492f-8254-5739e6c01bcf.9a26280b42167eec7e6df6c22df7e108.jpeg",
+            "store": "Walmart"
+          },
+          {
+            "id": "21783288",
+            "title": "Moen 1222 Brass Hot and Cold Faucet Cartridge",
+            "brand": null,
+            "price": 40.4,
+            "currency": "USD",
+            "url": "https://www.walmart.com/ip/Moen-1222-Brass-Hot-and-Cold-Faucet-Cartridge/21783288",
+            "image": "https://i5.walmartimages.com/seo/Moen-1222-Brass-Hot-and-Cold-Faucet-Cartridge_fed908eb-ad93-404a-99ac-9e026b64aebe_1.86773482b0732007aa360e9a5a5a9ad6.jpeg",
+            "store": "Walmart"
+          }
+        ],
+        "receipts": [
+          {
+            "provider": "litescrape",
+            "endpoint": "/walmart/search",
+            "micro_dollars": 150,
+            "ms": 7522,
+            "cached": false,
+            "shared": false,
+            "ok": true,
+            "estimated": false
+          }
+        ]
+      }
+    },
+    {
+      "tool": "find_pros",
+      "args": { "trade": "plumber", "location": "78701" },
+      "result": {
+        "items": [
+          {
+            "id": "ChIJzwKq2Qu1RIYRRa82s95GBMQ",
+            "title": "Economy Plumbing Services, LLC",
+            "rating": 4.6,
+            "reviews": 623,
+            "phone": "(512) 233-6590",
+            "url": "https://www.plumbersthatcare.com/?utm_source=gbp&utm_medium=organic&utm_campaign=gbp-austin",
+            "address": "12, 701 Tillery St, Austin, TX 78702"
+          },
+          {
+            "id": "ChIJAyOnJAW1RIYRD41grY3B6uM",
+            "title": "Abacus Plumbing, Air Conditioning & Electrical",
+            "rating": 4.7,
+            "reviews": 723,
+            "phone": "(512) 309-1487",
+            "url": "https://www.abacusplumbing.com/austin/?utm_campaign=gmb_ab-atx_home_everyone_gmb-austin-lamar&utm_medium=gmb&utm_source=google",
+            "address": "708 S Lamar Blvd G, Austin, TX 78704"
+          },
+          {
+            "id": "ChIJ1x3-d97JRIYR5yGw_R5D2-k",
+            "title": "Ultimate Plumber",
+            "rating": 5,
+            "reviews": 80,
+            "phone": "(512) 828-3835",
+            "url": null,
+            "address": "2003 Lazy Brk, Austin, TX 78723"
+          },
+          {
+            "id": "ChIJjTMK4Lt2vK8ROAYnsGNR02c",
+            "title": "Magic Plumbing ATX",
+            "rating": 4.9,
+            "reviews": 221,
+            "phone": "(512) 228-9421",
+            "url": "https://www.magicplumbingatx.com/",
+            "address": "2122 Oxford Ave, Austin, TX 78704"
+          },
+          {
+            "id": "ChIJM5TcYiS3RIYRy5xSroPDSyU",
+            "title": "TJ Plumber Austin",
+            "rating": 4.8,
+            "reviews": 37,
+            "phone": "(512) 661-7896",
+            "url": "https://tjplumberaustin.com/",
+            "address": "3605 Thompson St, Austin, TX 78702"
+          }
+        ],
+        "receipts": [
+          {
+            "provider": "litescrape",
+            "endpoint": "/google/maps",
+            "micro_dollars": 0,
+            "ms": 0,
+            "cached": true,
+            "shared": false,
+            "ok": true,
+            "estimated": false
+          }
+        ]
+      }
+    }
+  ]
+}

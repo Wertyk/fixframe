@@ -1,0 +1,215 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #182c32;
+  --color-muted: #52666d;
+  --color-line: #d7e0df;
+  --color-accent: #006e60;
+  --color-tint: #e8f6f1;
+}
+
+@layer base {
+  body {
+    @apply bg-[#f5f7f6] text-ink antialiased;
+    overflow-wrap: anywhere;
+    accent-color: var(--color-accent);
+  }
+  main {
+    @apply mx-auto max-w-3xl px-4 pt-6 pb-16 sm:px-7 sm:pt-12;
+  }
+  button:enabled,
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+  a {
+    @apply text-accent underline-offset-3;
+  }
+  svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+  }
+}
+
+.masthead {
+  @apply mb-5 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:mb-7;
+}
+
+.brand {
+  @apply flex items-center gap-2.5 text-[1.4rem] font-bold tracking-tight;
+  svg {
+    @apply size-8 text-accent;
+    stroke-width: 2.4;
+  }
+}
+
+.area-toggle {
+  @apply flex min-h-11 max-w-full items-center gap-1.5 justify-self-end rounded-lg px-2 text-left text-sm font-medium text-accent hover:bg-tint;
+  svg {
+    @apply size-5 shrink-0;
+  }
+}
+
+.area-form {
+  @apply col-span-full grid grid-cols-[1fr_auto] items-end gap-2 rounded-xl border border-line bg-white p-3 text-sm font-medium sm:grid-cols-[1fr_auto_auto];
+  label {
+    @apply col-span-full grid min-w-0 gap-1 sm:col-span-1;
+  }
+  input {
+    @apply h-11 min-w-0 rounded-lg border border-line px-3 text-base;
+  }
+}
+
+.entry {
+  @apply flex items-center gap-1 rounded-2xl border border-[#becdca] bg-white p-2 shadow-xs focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 sm:gap-2;
+  input[type="text"] {
+    @apply h-11 min-w-0 flex-1 pl-2 text-base text-ellipsis outline-none placeholder:text-muted sm:pl-3 sm:text-lg;
+  }
+}
+
+.icon-button {
+  @apply grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-tint hover:text-accent;
+  svg {
+    @apply size-6;
+  }
+}
+
+.camera:focus-within {
+  @apply ring-2 ring-accent;
+}
+
+.primary {
+  @apply h-11 rounded-[10px] bg-accent px-4 text-[0.9375rem] font-semibold text-white enabled:hover:bg-[#005c50] disabled:bg-[#556c68] sm:px-6;
+}
+
+.attachment,
+.cause {
+  @apply mt-3 flex w-fit max-w-full items-center gap-3 rounded-xl border border-line bg-white pr-1 text-sm font-medium;
+  img {
+    @apply m-1 size-14 shrink-0 rounded-lg object-cover;
+  }
+}
+
+.cause {
+  @apply border-transparent bg-tint px-3 py-2 text-accent;
+  span {
+    @apply shrink-0 text-muted;
+  }
+}
+
+.examples {
+  @apply mt-8 min-w-0;
+  legend {
+    @apply mb-3 text-sm font-medium text-muted;
+  }
+  div {
+    @apply grid gap-3 sm:grid-cols-3;
+  }
+  button {
+    @apply grid grid-cols-[auto_1fr_auto] items-center gap-4 rounded-2xl border border-line bg-white p-4 text-left font-semibold hover:border-accent hover:text-accent sm:grid-cols-[1fr_auto] sm:gap-3 sm:p-5;
+  }
+  svg:first-child {
+    @apply size-11 text-ink sm:col-span-2 sm:size-14;
+    .detail {
+      @apply text-accent;
+      stroke-width: 2.4;
+    }
+  }
+  svg:last-child {
+    @apply size-4 text-accent;
+  }
+}
+
+.stream-status,
+.failure {
+  @apply mt-3 flex min-h-11 items-center gap-3 text-sm text-muted;
+}
+
+.stream-status::before {
+  content: "";
+  @apply size-4 shrink-0 rounded-full border-2 border-accent border-r-transparent motion-safe:animate-spin;
+}
+
+.failure {
+  @apply justify-between;
+  button {
+    @apply min-h-11 shrink-0 px-2 font-semibold text-accent underline underline-offset-4;
+  }
+}
+
+.result {
+  @apply mt-7;
+  .stream-status {
+    @apply mt-0 mb-2;
+  }
+}
+
+.repair-card {
+  @apply rounded-2xl border border-line bg-white p-4 sm:p-5;
+  legend {
+    @apply float-left mb-2 w-full;
+    + * {
+      clear: both;
+    }
+  }
+  input:is([type="checkbox"], [type="radio"]) {
+    @apply size-5 shrink-0;
+  }
+  input[type="number"] {
+    @apply w-full;
+  }
+  input[aria-invalid="true"] {
+    @apply border-red-700;
+  }
+  strong {
+    @apply font-semibold;
+  }
+  p {
+    @apply text-muted;
+  }
+}
+
+.option-button,
+.part-row {
+  @apply border-line hover:border-accent;
+}
+
+.option-button {
+  @apply text-accent enabled:hover:bg-tint;
+}
+
+.part-row:has(:checked) {
+  @apply border-accent bg-tint;
+}
+
+.screen-details {
+  @apply mt-7 border-t border-line text-sm text-muted;
+  details {
+    @apply border-b border-line;
+  }
+  summary {
+    @apply py-3.5 font-medium hover:text-accent;
+    span {
+      @apply float-right tabular-nums;
+    }
+  }
+  pre {
+    @apply mb-4 max-h-80 overflow-auto rounded-xl border border-line bg-white p-4 text-xs leading-relaxed whitespace-pre-wrap;
+  }
+  ol,
+  p {
+    @apply mb-3;
+  }
+  li {
+    @apply flex flex-wrap justify-between gap-x-3 gap-y-1 py-2 tabular-nums;
+    code {
+      @apply w-full text-xs;
+    }
+  }
+}
