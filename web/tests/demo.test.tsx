@@ -8,9 +8,18 @@ import {
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createRepair } from "../src/application/repair";
+import { sameArguments } from "../src/domain/screen";
+import { receipt } from "../src/infrastructure/http";
 import { createProgramParser } from "../src/infrastructure/parser";
-import { createReplay, type Recording } from "../src/infrastructure/replay";
+import {
+  createReplay,
+  type Recording,
+  recordedArea,
+  safeToolData,
+} from "../src/infrastructure/replay";
 import { library } from "../src/presentation/openui/library";
+import { results } from "../src/presentation/openui/schemas";
+import { toolsFor } from "../src/presentation/openui/tools";
 import { RecordedApp } from "../src/presentation/RecordedApp";
 
 const request = vi.fn<typeof fetch>();
@@ -49,11 +58,12 @@ test("the demo menu shows recorded scenarios and a link back to live entry", asy
   expect(
     screen.getByRole("navigation", { name: "Recorded scenarios" }),
   ).toBeTruthy();
+  expect(screen.queryByText(/Synthetic example/)).toBeNull();
   expect(
-    screen
-      .getByRole("link", { name: /Synthetic example/ })
-      .getAttribute("href"),
-  ).toBe("?demo=sample");
+    Array.from(document.querySelectorAll("nav a"), (link) =>
+      link.getAttribute("href"),
+    ).sort(),
+  ).toEqual(["?demo=faucet", "?demo=gas", "?demo=outlet"]);
   expect(
     screen.getByRole("link", { name: "Live mode" }).getAttribute("href"),
   ).toBe("/");
@@ -69,6 +79,10 @@ test("a direct link plays through the renderer with recorded parts, receipts and
     { timeout: 3000 },
   );
   expect(screen.getByText("$0.000045 total")).toBeTruthy();
+  expect(screen.queryByText(/Built live by OpenUI/)).toBeNull();
+  expect(
+    screen.getByText("Recorded · first block 0.3 s · whole screen 0.6 s"),
+  ).toBeTruthy();
   expect(
     screen.getByRole<HTMLButtonElement>("button", {
       name: "The knob",
@@ -86,8 +100,9 @@ test.each(["/", "/?demo", "/?demo=unknown"])(
     await openPage(path, true);
     expect(screen.getByText("Recorded answers")).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: /Synthetic example/ }),
-    ).toBeTruthy();
+      screen.queryByRole("link", { name: /Synthetic example/ }),
+    ).toBeNull();
+    expect(screen.getByRole("link", { name: /kitchen faucet/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Live mode" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
   },
@@ -158,30 +173,203 @@ test("an option plays its own recording only for the same original description",
     screen.getByRole<HTMLButtonElement>("button", { name: "Slide" }).disabled,
   ).toBe(true);
   fireEvent.click(option);
-  await screen.findByRole("heading", { name: "Loose knob" });
+  await screen.findByRole("heading", { name: "Possible loose screw" });
   expect(screen.getByText("Selected cause · Knob")).toBeTruthy();
 });
 
-test("bundled recordings contain only approved queries and bounded clips", () => {
-  const parser = createProgramParser(library.toJSONSchema(), library.root);
-  const files = import.meta.glob<Recording>("../src/demo/*.json", {
-    eager: true,
-    import: "default",
-  });
-  for (const [path, recording] of Object.entries(files)) {
-    const raw = recording.events
-      .map((event) => (event.type === "text" ? event.value : ""))
-      .join("");
-    const result = parser.validate(raw);
-    expect(result.violations, path).toEqual([]);
-    expect(recording.tools.map((entry) => entry.tool).sort(), path).toEqual(
-      result.approved.map((query) => query.tool).sort(),
-    );
-    for (const entry of recording.tools) {
-      if (entry.tool === "video_moments") {
-        for (const clip of entry.result.items)
-          expect(clip, path).toHaveProperty("end");
-      }
+const files = import.meta.glob<Recording>("../src/demo/*.json", {
+  eager: true,
+  import: "default",
+});
+
+function replay(recording: Recording) {
+  const { screens, tools } = createReplay([
+    {
+      ...recording,
+      events: recording.events.map((event) => ({ ...event, ms: 0 })),
+    },
+  ]);
+  return createRepair(
+    screens,
+    tools,
+    createProgramParser(library.toJSONSchema(), library.root),
+    {
+      read: () => recordedArea,
+      write: () => {},
+    },
+  );
+}
+
+test.each(Object.entries(files))(
+  "bundled %s replays the exact approved calls with bounded, safe results",
+  async (_, recording) => {
+    const parser = createProgramParser(library.toJSONSchema(), library.root);
+    expect(recording.events.at(-1)?.type).toBe("done");
+    let raw = "";
+    let ms = 0;
+    for (const [index, event] of recording.events.entries()) {
+      expect(event.ms).toBeGreaterThanOrEqual(ms);
+      ms = event.ms;
+      if (event.type === "text") raw += event.value;
+      else expect(index).toBe(recording.events.length - 1);
     }
-  }
+    const result = parser.validate(raw);
+    expect(result.violations).toEqual([]);
+    const repair = replay(recording);
+    await repair.startRepair(recording.input);
+    expect(repair.getSnapshot()).toMatchObject({
+      status: "shown",
+      screen: { kind: result.kind, approved: result.approved },
+    });
+    const calls = [...recording.tools];
+    for (const { tool, args } of result.approved) {
+      const expected =
+        tool === "find_pros" ? { ...args, location: recordedArea } : args;
+      const index = calls.findIndex(
+        (call) => call.tool === tool && sameArguments(expected, call.args),
+      );
+      expect(index).toBeGreaterThanOrEqual(0);
+      const [stored] = calls.splice(index, 1);
+      if (!stored) throw new Error("Missing recording");
+      expect(stored.args).toEqual(expected);
+      const answer = stored.result;
+      expect(safeToolData(answer)).toBe(true);
+      expect(results[tool].parse(answer.items)).toEqual(answer.items);
+      expect(receipt.array().parse(answer.receipts)).toEqual(answer.receipts);
+      if (tool === "video_moments") {
+        const steps = new Set<number>();
+        expect(Array.isArray(args.steps)).toBe(true);
+        for (const clip of results.video_moments.parse(answer.items)) {
+          expect(Number.isInteger(clip.step)).toBe(true);
+          expect(clip.step).toBeGreaterThan(0);
+          expect(clip.step).toBeLessThanOrEqual(
+            (args.steps as string[]).length,
+          );
+          expect(steps.has(clip.step)).toBe(false);
+          steps.add(clip.step);
+          expect(clip.second).toBeLessThan(clip.end);
+          expect(clip.quote.trim().split(/\s+/).length).toBeLessThanOrEqual(30);
+          expect(Array.from(clip.quote).length).toBeLessThanOrEqual(200);
+        }
+      }
+      const played = await repair.callTool(1, tool, args);
+      expect(played.error?.message).not.toBe("Tool unavailable.");
+      expect(played).toEqual({
+        items: answer.items,
+        error: answer.error,
+        lookupArea: tool === "find_pros" ? recordedArea : undefined,
+      });
+    }
+    expect(calls).toEqual([]);
+    expect(repair.getSnapshot().screen?.receipts).toEqual(
+      recording.tools.flatMap(({ result }) => result.receipts),
+    );
+  },
+);
+
+test.each([
+  "Cut the live wire",
+  "Disconnect the red and black wires",
+  "Remove the breaker panel",
+  "Disconnect the gas line",
+  "Cut through the load bearing joist",
+])("outlet replay rejects the unsafe step %s", async (step) => {
+  const recording = structuredClone(
+    files["../src/demo/outlet.json"] as Recording,
+  );
+  const program = recording.events
+    .map((event) => (event.type === "text" ? event.value : ""))
+    .join("");
+  const steps = recording.tools.find(({ tool }) => tool === "video_moments")
+    ?.args.steps as string[];
+  const [first, ...rest] = steps;
+  if (!first) throw new Error("Missing step");
+  const target = { plan: "plan", step: 1, stepText: first };
+  const parser = createProgramParser(library.toJSONSchema(), library.root);
+  const patch = `steps = ${JSON.stringify([step, ...rest])}`;
+  const merged = parser.merge(program, patch, target);
+  expect(parser.validate(merged)).toMatchObject({
+    kind: "invalid",
+    approved: [],
+  });
+  recording.events = [
+    { type: "text", value: merged, ms: 0 },
+    { type: "done", ms: 0 },
+  ];
+  const repair = replay(recording);
+  await repair.startRepair(recording.input);
+  expect(repair.getSnapshot().screen).toBeUndefined();
+});
+
+test.each([
+  { title: "Open the junction box" },
+  { quote: "Remove the cover plate" },
+  { quote: "Cut the gas pipe" },
+  { title: "Notch a joist" },
+])("unsafe outlet clip %j never reaches the player", async (bad) => {
+  const recording = structuredClone(
+    files["../src/demo/outlet.json"] as Recording,
+  );
+  const video = recording.tools.find((entry) => entry.tool === "video_moments");
+  if (!video) throw new Error("Missing video");
+  video.result = {
+    items: [
+      {
+        step: 1,
+        title: "Reset",
+        quote: "Press reset",
+        video: "example",
+        second: 2,
+        end: 10,
+        ...bad,
+      },
+    ],
+    receipts: [],
+  };
+  const repair = replay(recording);
+  await repair.startRepair(recording.input);
+  expect((await repair.callTool(1, "video_moments", video.args)).items).toEqual(
+    [],
+  );
+  expect((await toolsFor(repair, 1).video_moments(video.args)).items).toEqual(
+    [],
+  );
+});
+
+test("the stop uses the recording's terminal text event, even without waiting for done", async () => {
+  await openPage("/?demo=gas");
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("in 18\u00a0ms");
+  expect(screen.getByText("Recorded answers")).toBeTruthy();
+  expect(screen.queryByText(/Built live/)).toBeNull();
+  expect(screen.queryByText(/Data from Monid/)).toBeNull();
+});
+
+test("faucet replay keeps five ordered offers and hides incomplete quotes without losing clips", async () => {
+  const recording = files["../src/demo/faucet.json"] as Recording;
+  const repair = replay(recording);
+  await repair.startRepair(recording.input);
+  const tools = toolsFor(repair, 1);
+  const parts = recording.tools.find((call) => call.tool === "find_parts");
+  const videos = recording.tools.find((call) => call.tool === "video_moments");
+  if (!parts || !videos) throw new Error("Missing faucet lookups");
+  const offers = await tools.find_parts(parts.args);
+  expect(offers.items).toEqual(
+    parts.result.items.filter((_, index) => index !== 1),
+  );
+  const clips = results.video_moments.parse(
+    (await tools.video_moments(videos.args)).items,
+  );
+  expect(clips.map(({ quote }) => Boolean(quote))).toEqual([
+    true,
+    true,
+    false,
+    true,
+    false,
+    true,
+  ]);
+  expect(results.find_parts.parse(parts.result.items)).toHaveLength(6);
+  expect(results.video_moments.parse(videos.result.items)[4]?.quote).toContain(
+    "wiggle back and",
+  );
 });

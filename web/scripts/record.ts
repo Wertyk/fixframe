@@ -2,15 +2,39 @@ import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
-import type { ApprovedQuery } from "../src/domain/screen.ts";
+import { type ApprovedQuery, sameArguments } from "../src/domain/screen.ts";
 import spec from "../src/generated/prompt.spec.json" with { type: "json" };
-import { fetchScreen, fetchTool } from "../src/infrastructure/http.ts";
+import { fetchScreen, fetchToolAt } from "../src/infrastructure/http.ts";
+import { stopHazard } from "../src/infrastructure/openui.ts";
 import { createProgramParser } from "../src/infrastructure/parser.ts";
-import { type Recording, recordedArea } from "../src/infrastructure/replay.ts";
+import {
+  type Recording,
+  recordedArea,
+  safeToolData,
+} from "../src/infrastructure/replay.ts";
 import { results } from "../src/presentation/openui/schemas.ts";
 
 const origin = "http://127.0.0.1:8000";
 const parser = createProgramParser(spec.schema, spec.root);
+
+// Invoke the same pure detector used by all three routes. Pass the input as
+// data on stdin. The recorder needs neither the API process nor a second rule set.
+function requiredStop(input: Recording["input"]) {
+  const script = [
+    "import json, sys",
+    "from app.domain.hazards import detect_hazard",
+    "print(detect_hazard(**json.load(sys.stdin)) or '')",
+  ].join("\n");
+  return execFileSync(
+    "uv",
+    ["run", "--offline", "--no-project", "python", "-c", script],
+    {
+      cwd: new URL("../../api/", import.meta.url),
+      input: JSON.stringify(input),
+      encoding: "utf8",
+    },
+  ).trim();
+}
 
 // Only retain fields consumed by the page, with at most one quote per step.
 function publicItems({ tool, args }: ApprovedQuery, items: unknown[]) {
@@ -71,6 +95,10 @@ export async function record(
   if (kind === "invalid")
     throw new Error(`Invalid program: ${violations.join(", ")}`);
 
+  const required = requiredStop(input);
+  if (required && (kind !== "stop" || stopHazard(program) !== required))
+    throw new Error(`Expected a ${required} stop for this recording.`);
+
   const tools: Recording["tools"] = [];
   for (const query of approved) {
     const { tool } = query;
@@ -78,9 +106,17 @@ export async function record(
       tool === "find_pros"
         ? { ...query.args, location: recordedArea }
         : query.args;
-    const result = await fetchTool(tool, args, signal, origin);
+    if (
+      tools.some(
+        (entry) => entry.tool === tool && sameArguments(entry.args, args),
+      )
+    )
+      continue;
+    const result = await fetchToolAt(origin, tool, args, signal);
     const items = publicItems(query, result.items);
-    tools.push({ tool, args, result: { ...result, items } });
+    const answer = { ...result, items };
+    if (!safeToolData(answer)) throw new Error("Unsafe tool data.");
+    tools.push({ tool, args, result: answer });
   }
   const recording: Recording = { input, events, tools };
   const path = new URL(`${id}.json`, directory);

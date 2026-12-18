@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pytest
 
@@ -36,11 +36,20 @@ class Catalog:
             estimated=False,
         )
 
+    async def cached(self, query: str) -> tuple[tuple[Part, ...], Receipt] | None:
+        return None
+
     async def search(self, query: str, *, retry_unbilled: bool) -> tuple[tuple[Part, ...], Receipt]:
         self.calls.append((query, retry_unbilled))
         if self.error:
             raise ToolError(self.error, receipts=(self.receipt,))
         return self.items, self.receipt
+
+
+async def test_already_parsed_results_cannot_reintroduce_fixed_devices() -> None:
+    store = Catalog("/first", (replace(FIRST, title="15A GFCI outlet"), SECOND))
+    result = await FindParts((store,))("night light")
+    assert result == PartsResult((SECOND,), (store.receipt,))
 
 
 async def test_first_match_stops_the_search() -> None:

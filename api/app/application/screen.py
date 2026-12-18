@@ -21,6 +21,18 @@ class FixInput:
     problems: tuple[str, ...]
 
 
+@dataclass(frozen=True, repr=False)
+class StepInput:
+    text: str | None
+    cause: str | None
+    program: str
+    step: int
+    step_text: str
+
+
+type ModelInput = ScreenInput | FixInput | StepInput
+
+
 class ModelUnavailable(Exception):
     pass
 
@@ -30,12 +42,10 @@ class ModelTimeout(Exception):
 
 
 class ScreenModel(Protocol):
-    def stream(self, request: ScreenInput | FixInput) -> AsyncGenerator[str]: ...
+    def stream(self, request: ModelInput) -> AsyncGenerator[str]: ...
 
 
-async def _stream(
-    model: ScreenModel, request: ScreenInput | FixInput
-) -> AsyncGenerator[Hazard | str]:
+async def _stream(model: ScreenModel, request: ModelInput) -> AsyncGenerator[Hazard | str]:
     hazard = detect_hazard(request.text, request.cause)
     if hazard is not None:
         yield hazard
@@ -58,5 +68,5 @@ class GenerateScreen:
 class FixMarkup:
     model: ScreenModel
 
-    def __call__(self, request: FixInput) -> AsyncGenerator[Hazard | str]:
+    def __call__(self, request: FixInput | StepInput) -> AsyncGenerator[Hazard | str]:
         return _stream(self.model, request)

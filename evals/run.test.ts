@@ -306,3 +306,14 @@ test("a truncated initial answer cannot be saved by a patch", async () => {
     failed: 0,
   });
 });
+
+test("a standalone repair answer cannot downgrade an established gas warning", async () => {
+  let calls = 0;
+  const run = await measure(problem, repairOptions, async () =>
+    ++calls === 1
+      ? recorded(`${stop}\nextra = 1`)
+      : recorded(stop.replace('"gas"', '"electricity"')),
+  );
+  assert.equal(run.repair?.evaluation?.kind, "stop");
+  assert.match(run.repair?.merged ?? "", /"gas"/);
+});

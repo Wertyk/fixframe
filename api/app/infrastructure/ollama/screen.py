@@ -8,17 +8,26 @@ from pathlib import Path
 import httpx
 import ollama
 
-from app.application.screen import FixInput, ModelTimeout, ModelUnavailable, ScreenInput
+from app.application.screen import (
+    ModelInput,
+    ModelTimeout,
+    ModelUnavailable,
+    ScreenInput,
+    StepInput,
+)
 from app.infrastructure.settings import OllamaSettings
 
 _PROMPT = Path(__file__).resolve().parents[4] / "web/src/generated/prompt.txt"
 _FIX = Path(__file__).with_name("fix.txt").read_text(encoding="utf-8").strip()
+_STEP = Path(__file__).with_name("step.txt").read_text(encoding="utf-8").strip()
 
 
-def _user_message(request: ScreenInput | FixInput) -> ollama.Message:
-    if isinstance(request, FixInput):
+def _user_message(request: ModelInput) -> ollama.Message:
+    if not isinstance(request, ScreenInput):
+        instruction = _STEP if isinstance(request, StepInput) else _FIX
         return ollama.Message(
-            role="user", content=_FIX + "\n" + json.dumps(asdict(request), ensure_ascii=False)
+            role="user",
+            content=instruction + "\n" + json.dumps(asdict(request), ensure_ascii=False),
         )
     data = json.dumps({"text": request.text, "cause": request.cause}, ensure_ascii=False)
     return ollama.Message(
@@ -38,7 +47,7 @@ class OllamaScreenModel:
     def from_settings(cls, settings: OllamaSettings) -> OllamaScreenModel:
         return cls(settings, _PROMPT.read_text(encoding="utf-8"))
 
-    async def stream(self, request: ScreenInput | FixInput) -> AsyncGenerator[str]:
+    async def stream(self, request: ModelInput) -> AsyncGenerator[str]:
         clock = asyncio.get_running_loop().time
         deadline = clock() + self.settings.total_timeout
         remaining = self.settings.first_timeout
@@ -64,7 +73,7 @@ class OllamaScreenModel:
         except httpx.HTTPError, ollama.ResponseError, ollama.RequestError, OSError, ValueError:
             raise ModelUnavailable from None
 
-    async def _pieces(self, request: ScreenInput | FixInput) -> AsyncGenerator[str]:
+    async def _pieces(self, request: ModelInput) -> AsyncGenerator[str]:
         user = _user_message(request)
         async with AsyncExitStack() as stack:
             client = ollama.AsyncClient(host=self.settings.host, transport=self.transport)

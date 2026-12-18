@@ -59,11 +59,15 @@ export async function* fetchScreen(
   origin = "",
 ): AsyncGenerator<ScreenEvent> {
   if ("program" in input) {
-    const { text, cause, program, problems } = input;
-    yield* streamScreen(`${origin}/api/screen/fix`, {
+    const { text, cause, program } = input;
+    const step = "step" in input;
+    const fields = step
+      ? { step: input.step, step_text: input.stepText }
+      : { problems: input.problems };
+    yield* streamScreen(`${origin}/api/screen/${step ? "step" : "fix"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, cause, program, problems }),
+      body: JSON.stringify({ text, cause, program, ...fields }),
       signal,
     });
     return;
@@ -83,17 +87,19 @@ async function* streamScreen(path: string, options: RequestInit) {
   const response = await fetch(path, options);
   if (!response.ok) {
     const error = await response.json().catch(() => null);
+    if (response.status === 504 || error?.code === "model_timeout")
+      throw new Error("The model took too long. Try again.");
     throw new Error(
       typeof error?.message === "string"
         ? error.message
-        : `Could not load the repair (HTTP ${response.status}).`,
+        : "Can't reach the FixFrame server. Check that it is running and try again.",
     );
   }
   if (!response.body) throw new Error("No repair stream was returned.");
   yield* readEvents(response.body);
 }
 
-const receipt = z.object({
+export const receipt = z.object({
   provider: z.string(),
   endpoint: z.string(),
   micro_dollars: z.int().nonnegative(),
@@ -104,19 +110,52 @@ const receipt = z.object({
   estimated: z.boolean().default(false),
 });
 
-export async function fetchTool(
+export const fetchTool: ToolGateway = (name, args, signal, screenSignal) =>
+  fetchToolAt("", name, args, signal, screenSignal);
+
+export async function fetchToolAt(
+  origin: string,
   name: ToolName,
   args: Record<string, unknown>,
   signal: AbortSignal,
-  origin = "",
+  screenSignal?: AbortSignal,
 ): ReturnType<ToolGateway> {
-  const response = await fetch(`${origin}/api/tools/${name}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(args),
-    signal,
-  });
+  signal.throwIfAborted();
+  const url = `${origin}/api/tools/${name}`;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (name === "video_moments" && screenSignal) {
+    // getRandomValues also works when testing on a phone over local HTTP.
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    headers["X-Video-Lookup"] = Array.from(bytes, (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
+  }
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(args),
+      // A submitted storefront or directory lookup returns its bill only
+      // on this response. Video can stop further purchases on disconnect.
+      ...(name === "video_moments" ? { signal } : {}),
+    });
+    return await toolResult(response, signal);
+  } catch (error) {
+    if (!signal.aborted || !headers["X-Video-Lookup"]) throw error;
+    // The bill outlives both the step and its screen. Never repeat the purchase.
+    const bill = await fetch(`${url}/receipts`, { method: "POST", headers });
+    return toolResult(bill);
+  }
+}
+
+async function toolResult(
+  response: Response,
+  signal?: AbortSignal,
+): ReturnType<ToolGateway> {
   const result = await response.json().catch(() => null);
+  if (!result) signal?.throwIfAborted();
   // A failed attempt can still incur a charge. Keep each valid receipt.
   const receipts = Array.isArray(result?.receipts)
     ? result.receipts.flatMap(

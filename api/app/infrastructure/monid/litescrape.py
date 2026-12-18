@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app.application.paid_calls import Endpoint, PaidCalls, ToolError
+from app.domain.electrical import allowed_part
 from app.domain.parts import Part, Store
 from app.domain.spending import MICRO_DOLLARS_PER_DOLLAR, Receipt
 
@@ -44,9 +45,11 @@ class Storefront:
             if not isinstance(product, dict):
                 continue
             title = _text(product.get("title"))
+            if not title or not allowed_part(title):
+                continue
             url = _text(product.get("url"))
             price = _price(product.get("price"))
-            if not title or not price or not url or not url.startswith(self.product_prefix):
+            if not price or not url or not url.startswith(self.product_prefix):
                 continue
             raw_id = product.get("product_id")
             item_id = str(raw_id) if type(raw_id) is int else _text(raw_id) or url
@@ -90,14 +93,19 @@ class LitescrapeCatalog:
     store: Storefront
     timeout_seconds: float = 25
 
-    async def search(self, query: str, *, retry_unbilled: bool) -> tuple[tuple[Part, ...], Receipt]:
-        endpoint = Endpoint(
+    def _endpoint(self, retry_unbilled: bool = False) -> Endpoint:
+        return Endpoint(
             "litescrape",
             self.store.path,
             self.store.max_micro_dollars,
             self.timeout_seconds,
             retry_unbilled=retry_unbilled,
         )
+
+    async def cached(self, query: str) -> tuple[tuple[Part, ...], Receipt] | None:
+        return await self.calls.cached(self._endpoint(), {"queryParams": {"query": query}})
+
+    async def search(self, query: str, *, retry_unbilled: bool) -> tuple[tuple[Part, ...], Receipt]:
         return await self.calls.run(
-            endpoint, {"queryParams": {"query": query}}, self.store.products
+            self._endpoint(retry_unbilled), {"queryParams": {"query": query}}, self.store.products
         )

@@ -31,6 +31,9 @@ class Catalog:
     error: ErrorCode | None = None
     queries: list[str] = field(default_factory=list)
 
+    async def cached(self, query: str) -> tuple[tuple[Part, ...], Receipt] | None:
+        return None
+
     async def search(self, query: str, *, retry_unbilled: bool) -> tuple[tuple[Part, ...], Receipt]:
         self.queries.append(query)
         if self.error:
@@ -481,3 +484,52 @@ async def test_bulbs_and_plug_in_devices_still_reach_catalog(query: str) -> None
     catalog = Catalog()
     assert (await post(catalog, {"query": query})).status_code == 200
     assert catalog.queries == [query]
+
+
+async def test_configured_daily_limit_survives_app_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queries: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        queries.append(json.loads(request.content)["input"]["queryParams"]["query"])
+        product = {
+            "title": "Bracket",
+            "url": "https://www.walmart.com/ip/1",
+            "price": {"amount": 5, "currency": "USD"},
+        }
+        return completed({"products": [product]}, 150)
+
+    for query, status in [("bracket", 200), ("another bracket", 429)]:
+        async with app_client(
+            tmp_path, monkeypatch, httpx.MockTransport(respond), limit=150
+        ) as api:
+            response = await api.post(PATH, json={"query": query})
+            assert response.status_code == status
+    assert response.json()["code"] == "limit_reached"
+    assert queries == ["bracket"]
+
+
+@pytest.mark.parametrize("limit", [300, 600])
+async def test_billed_walmart_failure_does_not_hide_cached_home_depot_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int
+) -> None:
+    endpoints: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        endpoint = json.loads(request.content)["endpoint"]
+        endpoints.append(endpoint)
+        if endpoint == "/walmart/search":
+            return completed({"products": "broken"}, 150)
+        product = {"title": "Bracket", "url": LINK, "price": {"amount": 5, "currency": "USD"}}
+        return completed({"products": [product]}, 150)
+
+    async with app_client(tmp_path, monkeypatch, httpx.MockTransport(respond), limit) as api:
+        first = await api.post(PATH, json={"query": "bracket"})
+        assert [r["micro_dollars"] for r in first.json()["receipts"]] == [150, 150]
+        again = await api.post(PATH, json={"query": "bracket"})
+    assert again.status_code == 200
+    assert again.json()["items"] == first.json()["items"]
+    (hit,) = again.json()["receipts"]
+    assert hit["cached"] and hit["micro_dollars"] == 0
+    assert endpoints == ["/walmart/search", "/homedepot/search"]

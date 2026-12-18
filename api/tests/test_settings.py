@@ -61,3 +61,22 @@ def test_settings_ignore_parent_env_and_prefer_process(
     monkeypatch.setenv("MONID_API_KEY", "process")
     key = Settings().monid_api_key
     assert key and key.get_secret_value() == "process"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "  ",
+        ":memory:",
+        "file::memory:",
+        "file::memory:?cache=shared",
+        "file:ledger?mode=memory&cache=shared",
+    ],
+)
+def test_spending_limit_requires_a_persistent_database(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("MONID_DB_PATH", value)
+    with pytest.raises(ValueError, match="daily spending limit"):
+        Settings(_env_file=None)

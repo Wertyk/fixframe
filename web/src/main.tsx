@@ -19,7 +19,7 @@ if (!root) {
   throw new Error("Missing root element");
 }
 
-function page() {
+async function page() {
   const parser = createProgramParser(library.toJSONSchema(), library.root);
   const id = new URLSearchParams(location.search).get("demo");
   const demoOnly = import.meta.env.VITE_DEMO_ONLY === "true";
@@ -29,15 +29,23 @@ function page() {
     );
   }
 
+  // Keep the recorded responses out of the live entry bundle.
   const files = import.meta.glob<Recording>("./demo/*.json", {
-    eager: true,
     import: "default",
   });
-  const scenarios = Object.entries(files).map(([path, { input }]) => ({
+  const recordings = await Promise.all(
+    Object.entries(files).map(async ([path, load]) => ({
+      path,
+      recording: await load(),
+    })),
+  );
+  const scenarios = recordings.map(({ path, recording: { input } }) => ({
     id: path.slice("./demo/".length, -".json".length),
     input,
   }));
-  const { screens, tools } = createReplay(Object.values(files));
+  const { screens, tools } = createReplay(
+    recordings.map(({ recording }) => recording),
+  );
   const repair = createRepair(screens, tools, parser, {
     read: () => recordedArea,
     write: () => {},
@@ -52,4 +60,4 @@ function page() {
   );
 }
 
-createRoot(root).render(<StrictMode>{page()}</StrictMode>);
+createRoot(root).render(<StrictMode>{await page()}</StrictMode>);

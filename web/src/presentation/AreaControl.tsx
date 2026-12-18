@@ -28,6 +28,7 @@ export function AreaControl({ area, save }: Props) {
         ref={toggle}
         type="button"
         className="area-toggle"
+        aria-label={area ? `Your area · ${area}` : "Your area"}
         aria-expanded={editing}
         onClick={() => {
           setDraft(area);
@@ -38,9 +39,7 @@ export function AreaControl({ area, save }: Props) {
           <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
           <circle cx="12" cy="10" r="2.5" />
         </svg>
-        <span className="truncate">
-          Your area{area && <strong className="block truncate">{area}</strong>}
-        </span>
+        <span className="truncate">{area || "Your area"}</span>
       </button>
       {editing && (
         <form

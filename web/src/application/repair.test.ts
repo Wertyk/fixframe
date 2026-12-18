@@ -135,7 +135,7 @@ test("a replacement aborts the old stream and ignores late events even if the ga
   });
 });
 
-test("tool failures are reported and late tool results cannot bill the next session", async () => {
+test("late tool receipts are attributed to the old screen and its products are discarded", async () => {
   const receipt = {
     provider: "litescrape",
     endpoint: "/walmart/search",
@@ -146,10 +146,14 @@ test("tool failures are reported and late tool results cannot bill the next sess
     ok: false,
     estimated: false,
   };
-  const tools = vi.fn<ToolGateway>(async () => ({
-    items: ["item"],
-    receipts: [receipt],
-  }));
+  let settle = () => {};
+  const submitted = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  const tools = vi.fn<ToolGateway>(async () => {
+    await submitted;
+    return { items: ["item"], receipts: [receipt] };
+  });
   const repair = createRepair(
     async function* () {
       yield piece("repair");
@@ -161,12 +165,15 @@ test("tool failures are reported and late tool results cannot bill the next sess
   await repair.startRepair(input);
   const pending = repair.callTool(1, "find_parts", { query: "washer" });
   await repair.startRepair(input);
+  settle();
   expect(tools.mock.calls[0]?.[2].aborted).toBe(true);
   expect(await pending).toMatchObject({
     items: [],
     error: { code: "not_approved" },
   });
-  expect(repair.getSnapshot().screen?.receipts).toEqual([]);
+  expect(repair.getSnapshot().screen?.receipts).toEqual([
+    { ...receipt, earlier: true },
+  ]);
   tools.mockRejectedValueOnce(new Error("unavailable"));
   expect(
     await repair.callTool(2, "video_moments", {

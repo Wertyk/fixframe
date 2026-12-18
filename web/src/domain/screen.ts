@@ -1,5 +1,7 @@
-import { allowedPart, electricalScope } from "./electrical.ts";
+import { allowedPart } from "./electrical.ts";
+import { isHazard } from "./hazards.ts";
 import { validChecks } from "./repair.ts";
+import { allowedAction } from "./safety.ts";
 import type { Violation } from "./violations.ts";
 
 // Only facts from the finished program. No evaluation of model expressions.
@@ -89,6 +91,9 @@ function validQuery(
   check: Check,
 ): query is Query & ApprovedQuery {
   const { args, argumentCount, tool } = query;
+  for (const value of Object.values(args))
+    if (typeof value === "string" || Array.isArray(value))
+      check("electricalScope", allowedAction(value));
   const named = check("queryStatement", query.id && query.arity === 3);
   const empty = check("queryDefault", query.emptyDefault);
   switch (tool) {
@@ -199,7 +204,7 @@ export function validateScreen(program: Program) {
     .map(({ tool, args }) => ({ tool, args }));
   const gates = content.filter((node) => node.name === "SafetyGate");
   function visible(...fields: unknown[]) {
-    if (!stops.length) check("electricalScope", electricalScope(fields));
+    if (!stops.length) check("electricalScope", allowedAction(fields));
   }
   const gateIndex = children.indexOf(gates[0]?.id);
   check("singleGate", gates.length <= 1);
@@ -220,21 +225,19 @@ export function validateScreen(program: Program) {
           "stopReason",
           typeof props.reason === "string" && props.reason.trim(),
         );
-        check(
-          "stopHazard",
-          typeof props.hazard === "string" &&
-            [
-              "gas",
-              "carbon_monoxide",
-              "fire",
-              "electricity",
-              "structure",
-            ].includes(props.hazard),
-        );
+        check("stopHazard", isHazard(props.hazard));
         check("literalText", literalText(props.reason));
         break;
       case "Diagnosis":
         visible(props.issue, props.evidence, props.options ?? []);
+        if (Array.isArray(props.options))
+          check(
+            "diagnosisOptions",
+            props.options.every(
+              (option) =>
+                typeof option === "string" && Array.from(option).length <= 200,
+            ),
+          );
         check(
           "literalText",
           literalText(props.issue) &&

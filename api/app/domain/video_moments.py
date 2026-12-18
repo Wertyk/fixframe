@@ -2,7 +2,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from app.domain.electrical import allowed_action, electrical
+from app.domain.electrical import allowed_action, safe_caption_start
 
 type NumberedText = tuple[tuple[int, str], ...]
 
@@ -47,30 +47,83 @@ def candidates(videos: tuple[Video, ...], embeddable: Iterable[bool]) -> tuple[V
     return tuple(video for video, ok in zip(videos, embeddable, strict=True) if ok)
 
 
+_BOUNDARY = re.compile(r"""[.!?]["'\u201d\u2019)]?(?=\s|$)""")
+
+
+def _complete_quote(text: str) -> str:
+    boundary = _BOUNDARY.search(text)
+    if boundary:
+        sentence = text[: boundary.end()].strip()
+        if len(sentence) <= 200 and 5 <= len(sentence.split()) <= 30:
+            return sentence
+    return ""
+
+
 def _quote(lines: tuple[Subtitle, ...], index: int, end: int, used: set[int]) -> str:
     text = lines[index].text.strip()
-    if (
-        len(text.split()) >= 8
-        or text.endswith((".", "!", "?"))
-        or index + 1 >= len(lines)
-        or index + 1 in used
-    ):
-        return text
-    following = lines[index + 1]
-    # Only finish a short fragment. A new instruction is not part of this quote.
-    continuation = re.split(
-        r"(?<=[.!?])\s+|[,;:]|\b(?:and|then|next|now)\b", following.text.strip(), maxsplit=1
-    )[0].rstrip()
-    if (
-        lines[index].start <= following.start < end
-        and re.match(
-            r"^(?:the|a|an|it|this|that|your|its|both|each|to|on|in|into|from|with|of|at|until|out|off|up|down)\b",
-            continuation,
-        )
-        and allowed_action(continuation)
-    ):
-        return f"{text} {continuation}"
-    return text
+    # Do not borrow the next step or join a new instruction to a fragment.
+    while not _BOUNDARY.search(text) and len(text) < 200 and len(text.split()) < 30:
+        index += 1
+        if index >= len(lines) or index in used:
+            break
+        following = lines[index]
+        if not lines[index - 1].start <= following.start < end:
+            break
+        continuation = following.text.strip()
+        if continuation[:1].isupper() and not text.endswith((" and", " or", ",")):
+            break
+        text = f"{text} {continuation}"
+    return _complete_quote(text)
+
+
+def cached_quote(clip: VideoMoment, lines: tuple[Subtitle, ...]) -> str:
+    # Older matches can contain just the first row or a partial continuation.
+    # Only extend a fragment that identifies its original caption and lead-in.
+    text = clip.quote.strip()
+    if not text or _BOUNDARY.search(text):
+        return _complete_quote(text)
+    for index, line in enumerate(lines):
+        if line.start >= clip.end or max(0, int(line.start) - 2) != clip.second:
+            continue
+        if text.startswith(line.text.strip()):
+            quote = _quote(lines, index, clip.end, set())
+            if quote.startswith(text) and allowed_action(quote):
+                return quote
+    return ""
+
+
+def _safe_window(lines: tuple[Subtitle, ...], second: int, end: int) -> bool:
+    # A sentence may start on the preceding row even without an explicit end time.
+    lead = max(
+        (line for line in lines if line.start < second), key=lambda row: row.start, default=None
+    )
+    window = (
+        line
+        for line in lines
+        if line.start < end
+        and (line is lead or line.start >= second or (line.end is not None and line.end > second))
+    )
+    ordered = sorted(window, key=lambda row: row.start)
+    context = "\n".join(line.text for line in ordered)
+    if not allowed_action(context):
+        return False
+    if lead is None:
+        return True
+    audible = "\n".join(line.text for line in ordered if line.start >= second)
+    return allowed_action(audible) and all(
+        safe_caption_start(line.text, audible)
+        for line in ordered
+        if line.start < second and (line.end is None or line.end > second)
+    )
+
+
+def safe_moment(clip: VideoMoment, lines: tuple[Subtitle, ...]) -> bool:
+    # Cached matches may predate the current safety rules and excerpt limits.
+    return (
+        allowed_action(clip.title)
+        and allowed_action(clip.quote)
+        and _safe_window(lines, clip.second, clip.end)
+    )
 
 
 def moments(
@@ -99,7 +152,6 @@ def moments(
 
     # Bound clips in playback order, independent of the order of the requested steps.
     # Include the lead-in and any captions overlapping it in the safety check.
-    check = electrical(task) or any(electrical(text) for _, text in steps)
     result: list[VideoMoment] = []
     for step, index, second in matches:
         line_end = subtitles[index].end or subtitles[index].start
@@ -109,17 +161,10 @@ def moments(
                 end = min(end, start)
         if end <= subtitles[index].start:
             continue
-        if check and any(
-            line.start < end
-            and (line.start >= second or (line.end is not None and line.end > second))
-            and not allowed_action(line.text)
-            for line in subtitles
-        ):
-            continue
         quote = _quote(subtitles, index, end, used_lines)
-        if check and not allowed_action(quote):
-            continue
-        result.append(VideoMoment(step, video.id, second, video.title, quote, end))
+        clip = VideoMoment(step, video.id, second, video.title, quote, end)
+        if safe_moment(clip, subtitles):
+            result.append(clip)
     return tuple(result)
 
 

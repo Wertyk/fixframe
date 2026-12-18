@@ -1,13 +1,15 @@
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
-from app.application.paid_calls import ErrorCode, ToolError
+from app.application.paid_calls import AttemptsExhausted, ClaimAttempt, ErrorCode, ToolError
 from app.application.video_moments import FindVideoMoments, Transcript
 from app.domain.spending import Receipt
 from app.domain.video_moments import NumberedText, Subtitle, Video, VideoMoment, numbered
+from app.infrastructure.sqlite.store import SQLiteTranscriptBudget
 
 pytestmark = pytest.mark.asyncio
 
@@ -27,19 +29,20 @@ class Search:
     error: ErrorCode | None = None
     cost: int = 0
     tasks: list[str] = field(default_factory=list)
+    videos: tuple[Video, ...] = VIDEOS
 
     async def search(self, task: str) -> tuple[tuple[Video, ...], Receipt]:
         self.tasks.append(task)
         if self.error:
             raise ToolError(self.error, receipts=(receipt("search", ok=False),))
-        return VIDEOS, receipt("search", self.cost)
+        return self.videos, receipt("search", self.cost)
 
 
 @dataclass
 class Source:
     unavailable: set[str] = field(default_factory=set)
     stored: dict[str, tuple[Subtitle, ...]] = field(default_factory=dict)
-    budget: int = 3
+    budget: int = 20
     bought: list[str] = field(default_factory=list)
     attempts: list[str] = field(default_factory=list)
 
@@ -51,9 +54,11 @@ class Source:
             return self.stored[video_id], receipt(video_id, cached=True)
         return None
 
-    async def get(self, video_id: str) -> Transcript:
+    async def get(self, video_id: str, claim: ClaimAttempt) -> Transcript:
         if hit := await self.cached(video_id):
             return hit
+        if not await claim():
+            raise AttemptsExhausted
         self.attempts.append(video_id)
         if len(self.bought) >= self.budget:
             raise ToolError("limit_reached")
@@ -96,8 +101,18 @@ class Matches:
         self.data[key] = items
 
 
+@dataclass
+class Budget:
+    counts: dict[tuple[date, str], int] = field(default_factory=dict)
+
+    async def claim(self, day: date, scope: str, limit: int) -> bool:
+        key = (day, scope)
+        self.counts[key] = self.counts.get(key, 0) + 1
+        return self.counts[key] <= limit
+
+
 def service(source: Source, picker: Picker) -> FindVideoMoments:
-    return FindVideoMoments(Search(), Search(), source, source, picker, Matches())
+    return FindVideoMoments(Search(), Search(), source, source, picker, Matches(), Budget())
 
 
 async def test_one_video_covers_everything_and_cache_is_per_task_steps_and_video() -> None:
@@ -133,10 +148,111 @@ async def test_no_matches_no_fourth_purchase_and_negative_matches_are_cached() -
     source = Source()
     picker = Picker()
     find = service(source, picker)
-    for _ in range(2):
-        assert (await find(TASK, STEPS)).items == ()
-    assert source.bought == ["a", "b", "c"]
+    videos = tuple(Video(key, f"Guide {key}", 100) for key in "abcdefgh")
+    search = Search(cost=150, videos=videos)
+    find.search = search
+    first = await find(TASK, STEPS)
+    assert first.items == ()
+    assert sum(r.micro_dollars for r in first.receipts) == 18150
+    again = await find(TASK, STEPS)
+    assert again.items == ()
+    assert source.attempts == source.bought == ["a", "b", "c"]
+    assert sum(r.micro_dollars for r in again.receipts) == 0
+    assert search.tasks == [TASK]
     assert len(picker.requests) == 3
+    await find(TASK, STEPS[::-1])
+    assert source.attempts == source.bought == list("abcdef")
+    await find("Another drawer", STEPS)
+    assert source.attempts == source.bought == list("abcdefgh")
+
+
+async def test_concurrent_retries_share_the_exhausted_search() -> None:
+    source = Source()
+    search = Search(cost=150)
+    find = service(source, Picker())
+    find.search = search
+    results = await asyncio.gather(*(find(TASK, STEPS) for _ in range(4)))
+    assert search.tasks == [TASK]
+    assert source.attempts == source.bought == list("abc")
+    assert sum(r.micro_dollars for result in results for r in result.receipts) == 18150
+
+
+async def test_partial_matches_share_the_daily_purchase_limit_on_retry() -> None:
+    source = Source()
+    find = service(source, Picker({"a": BOTH[:1]}))
+    for _ in range(2):
+        assert [m.step for m in (await find(TASK, STEPS)).items] == [1]
+    assert source.attempts == source.bought == list("abc")
+
+
+async def test_daily_limit_is_atomic_and_survives_restart(tmp_path: Path) -> None:
+    db = tmp_path / "store.db"
+    day = datetime(2030, 3, 5, tzinfo=UTC).date()
+    claims = await asyncio.gather(
+        *(SQLiteTranscriptBudget(db).claim(day, "drawer", 3) for _ in range(8))
+    )
+    assert sum(claims) == 3
+    assert not await SQLiteTranscriptBudget(db).claim(day, "drawer", 3)
+    assert await SQLiteTranscriptBudget(db).claim(day, "tap", 3)
+    assert await SQLiteTranscriptBudget(db).claim(day + timedelta(days=1), "drawer", 3)
+
+
+async def test_negative_search_and_purchase_limit_reset_at_utc_midnight() -> None:
+    source = Source()
+    find = service(source, Picker())
+    now = datetime(2030, 3, 5, 23, 59, tzinfo=UTC)
+    find.now = lambda: now
+    await find(TASK, STEPS)
+    assert source.attempts == list("abc")
+    now += timedelta(minutes=1)
+    await find(TASK, STEPS)
+    assert source.attempts == list("abcd")
+
+
+async def test_interrupted_search_can_resume_only_the_remaining_purchases() -> None:
+    source = Source()
+    find = service(source, Picker())
+
+    async def disconnected() -> bool:
+        return bool(source.bought)
+
+    await find(TASK, STEPS, disconnected)
+    assert source.attempts == source.bought == ["a"]
+    await find(TASK, STEPS)
+    assert source.attempts == source.bought == list("abc")
+
+
+async def test_superseded_picker_stops_after_the_first_purchase() -> None:
+    picking = asyncio.Event()
+    resume = asyncio.Event()
+    changed = (*STEPS[:1], "Slide out the drawer")
+
+    class DelayedPicker(Picker):
+        async def pick(
+            self, task: str, video: Video, steps: NumberedText, lines: NumberedText
+        ) -> tuple[tuple[object, object], ...]:
+            if steps == numbered(changed):
+                return BOTH
+            picking.set()
+            await resume.wait()
+            return ()
+
+    async def disconnected() -> bool:
+        return picking.is_set()
+
+    source = Source()
+    find = service(source, DelayedPicker())
+    async with asyncio.timeout(2):
+        old = asyncio.create_task(find(TASK, STEPS, disconnected))
+        await picking.wait()
+        new = await find(TASK, changed)
+        assert [m.video for m in new.items] == ["a", "a"]
+        assert sum(r.micro_dollars for r in new.receipts) == 0
+        resume.set()
+        result = await old
+    assert result.items == ()
+    assert sum(r.micro_dollars for r in result.receipts) == 6000
+    assert source.attempts == source.bought == ["a"]
 
 
 async def test_no_subtitles_skips_the_model_and_tries_the_next_video() -> None:
@@ -279,3 +395,39 @@ async def test_stop_scheduling_cached_matches_after_a_complete_answer() -> None:
     assert [item.video for item in result.items] == ["a", "a"]
     assert picker.requests == [("a", numbered(STEPS))]
     assert not source.attempts
+
+
+async def test_cached_matches_are_subject_to_the_same_playback_policy() -> None:
+    lines = (*LINES, Subtitle("cut the", 21), Subtitle("gas line", 24))
+    source = Source(stored={"a": lines}, unavailable={"b", "c", "d"})
+    find = service(source, Picker())
+
+    class PreviouslyAccepted(Matches):
+        async def get(self, key: str, now: datetime) -> tuple[VideoMoment, ...]:
+            return (
+                VideoMoment(1, "a", 0, "Guide a", "Push the two clips.", 17),
+                VideoMoment(2, "a", 17, "Guide a", "Pull out the drawer.", 48),
+            )
+
+    find.matches = PreviouslyAccepted()
+    result = await find(TASK, STEPS)
+    assert [clip.step for clip in result.items] == [1]
+
+
+async def test_cached_fragment_uses_the_rest_of_the_sentence_without_a_new_lookup() -> None:
+    fragment = "Gently wiggle the old drawer slide back and"
+    lines = (Subtitle(fragment, 10), Subtitle("forth until it releases. Next", 13))
+    source = Source(stored={"a": lines})
+    picker = Picker()
+    find = service(source, picker)
+
+    class OldMatches(Matches):
+        async def get(self, key: str, now: datetime) -> tuple[VideoMoment, ...] | None:
+            if key.startswith("moments:"):
+                return (VideoMoment(1, "a", 8, "Guide a", fragment, 40),)
+            return None
+
+    find.matches = OldMatches()
+    (clip,) = (await find(TASK, STEPS[:1])).items
+    assert clip.quote == fragment + " forth until it releases."
+    assert not picker.requests and not source.bought

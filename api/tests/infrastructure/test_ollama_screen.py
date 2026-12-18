@@ -14,6 +14,7 @@ from app.application.screen import (
     ModelTimeout,
     ModelUnavailable,
     ScreenInput,
+    StepInput,
 )
 from app.infrastructure.ollama.screen import OllamaScreenModel
 from app.infrastructure.settings import OllamaSettings
@@ -206,3 +207,29 @@ async def test_fix_uses_the_same_system_prompt_and_requests_only_changed_stateme
         "program": data.program,
         "problems": list(data.problems),
     }
+
+
+async def test_step_requests_one_list_assignment_with_the_same_length() -> None:
+    data = StepInput("Tap", "Seal", 'steps = ["Hold", "Pull"]', 2, "Pull")
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        system, user = json.loads(request.content)["messages"]
+        assert system["content"] == "system instructions"
+        assert "images" not in user
+        instruction, body = user["content"].split("\n", 1)
+        assert "one-based" in instruction and "Replace only that entry" in instruction
+        assert "same number of steps" in instruction
+        assert "only the complete list assignment" in instruction
+        assert json.loads(body) == {
+            "text": "Tap",
+            "cause": "Seal",
+            "program": data.program,
+            "step": 2,
+            "step_text": "Pull",
+        }
+        return httpx.Response(200, content=record("patch", done=True))
+
+    model = OllamaScreenModel(
+        OllamaSettings(_env_file=None), "system instructions", httpx.MockTransport(respond)
+    )
+    assert [piece async for piece in model.stream(data)] == ["patch"]

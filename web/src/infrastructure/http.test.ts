@@ -29,6 +29,53 @@ const done = { type: "done" };
 const line = JSON.stringify(piece);
 const signal = new AbortController().signal;
 
+test.each([true, false])(
+  "an aborted video fetch recovers receipts even after replacement (%s)",
+  async (replaced) => {
+    const screen = new AbortController();
+    const lookup = new AbortController();
+    const receipts = [
+      {
+        provider: "test",
+        endpoint: "/subtitles",
+        micro_dollars: 6000,
+        ms: 73,
+        cached: false,
+        shared: false,
+        estimated: false,
+        ok: true,
+      },
+    ];
+    const request = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async (_, options) => {
+        expect(options?.signal).toBe(lookup.signal);
+        lookup.abort();
+        if (replaced) screen.abort();
+        throw new DOMException("Aborted", "AbortError");
+      })
+      .mockResolvedValueOnce(Response.json({ items: [], receipts }));
+    vi.stubGlobal("fetch", request);
+    const result = await fetchTool(
+      "video_moments",
+      { task: "tap", steps: ["Check"] },
+      lookup.signal,
+      screen.signal,
+    );
+    expect(result).toEqual({ items: [], receipts });
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      "/api/tools/video_moments",
+      "/api/tools/video_moments/receipts",
+    ]);
+    const [submitted, recovered] = request.mock.calls.map(([, options]) =>
+      new Headers(options?.headers).get("X-Video-Lookup"),
+    );
+    expect(submitted).toMatch(/^[a-f0-9]{32}$/);
+    expect(recovered).toBe(submitted);
+    expect(request.mock.calls[1]?.[1]?.signal?.aborted).not.toBe(true);
+  },
+);
+
 test("NDJSON handles a split at every byte including within UTF-8 characters", async () => {
   const bytes = encoder.encode(`${line}\n`);
   expect(
@@ -113,6 +160,31 @@ test("a failed tool keeps all receipts including shared attempts and preserves t
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(args),
-    signal,
   });
 });
+
+test.each(["find_parts", "find_pros"] as const)(
+  "a submitted %s can finish billing after its screen closes",
+  async (name) => {
+    const screen = new AbortController();
+    const receipts = [
+      {
+        provider: "litescrape",
+        endpoint: "/lookup",
+        micro_dollars: 150,
+        ms: 73,
+        cached: false,
+        shared: false,
+        estimated: false,
+        ok: false,
+      },
+    ];
+    vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+      screen.abort();
+      options.signal?.throwIfAborted();
+      return Response.json({ code: "timeout", receipts }, { status: 504 });
+    });
+    const result = await fetchTool(name, {}, screen.signal);
+    expect(result.receipts).toEqual(receipts);
+  },
+);

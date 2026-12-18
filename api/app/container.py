@@ -16,7 +16,7 @@ from app.infrastructure.monid.videos import MonidSubtitles, MonidVideoSearch
 from app.infrastructure.ollama.moments import OllamaMomentPicker
 from app.infrastructure.ollama.screen import OllamaScreenModel
 from app.infrastructure.settings import OllamaSettings, Settings
-from app.infrastructure.sqlite.store import SQLiteCache, SQLiteSpendLedger
+from app.infrastructure.sqlite.store import SQLiteCache, SQLiteSpendLedger, SQLiteTranscriptBudget
 from app.infrastructure.youtube_oembed import YouTubeOEmbed
 from app.presentation.health import router as health_router
 from app.presentation.parts import parts_router
@@ -61,6 +61,7 @@ def configure(app: FastAPI) -> None:
         embed=YouTubeOEmbed(),
         subtitles=MonidSubtitles(calls(tuple[Subtitle, ...])),
         picker=OllamaMomentPicker(ollama),
+        budget=SQLiteTranscriptBudget(settings.monid_db_path),
         matches=SQLiteCache[VideoMoment](
             settings.monid_db_path, TypeAdapter(tuple[VideoMoment, ...])
         ),

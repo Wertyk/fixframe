@@ -7,12 +7,13 @@ from fastapi import APIRouter, Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from app.application.screen import FixInput, FixMarkup, GenerateScreen, ModelTimeout
+from app.application.screen import FixInput, FixMarkup, GenerateScreen, ModelTimeout, StepInput
 from app.domain.hazards import Hazard
 from app.presentation.screen_form import (
     FixForm,
     PhotoTooLarge,
     ScreenForm,
+    StepForm,
     UnsupportedPhoto,
     read_screen_input,
 )
@@ -27,9 +28,10 @@ _REASONS = {
         "Don't go back in until they say it is safe."
     ),
     Hazard.FIRE: (
-        "If you see smoke or flames, get everyone out and call 911. If not, switch off the "
-        "breaker for that circuit only if you can reach it safely, keep away from the outlet "
-        "or cord, and call a licensed electrician."
+        "If there is smoke, fire, or a smoke alarm going off, get everyone out now and call "
+        "911 from outside. Don't go back in to check. If something only smells burnt and "
+        "nothing is alarming, keep away from it, switch off its breaker only if you can reach "
+        "it safely, and call a licensed electrician."
     ),
     Hazard.ELECTRICITY: (
         "Don't touch it. Switch off the breaker for that circuit only if you can do it safely, "
@@ -144,6 +146,13 @@ def screen_router(generate: GenerateScreen, fix: FixMarkup) -> APIRouter:
     @router.post("/screen/fix", status_code=200, response_class=ScreenResponse)
     async def fix_screen(request: FixForm) -> Response:
         data = FixInput(request.text, request.cause, request.program, request.problems)
+        return ScreenResponse(fix(data))
+
+    @router.post("/screen/step", status_code=200, response_class=ScreenResponse)
+    async def replace_step(request: StepForm) -> Response:
+        data = StepInput(
+            request.text, request.cause, request.program, request.step, request.step_text
+        )
         return ScreenResponse(fix(data))
 
     return router

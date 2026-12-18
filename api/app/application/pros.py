@@ -22,19 +22,8 @@ class FindPros:
     directories: tuple[ProsDirectory, ...]
 
     async def __call__(self, trade: str, location: str) -> ProsResult:
-        # A failed primary run isn't cached, but its fallback may have a complete answer.
-        # Check both before reserving any new funds.
-        receipts: list[Receipt] = []
-        for index, directory in enumerate(self.directories, start=1):
-            hit = await directory.cached(trade, location)
-            if hit is None:
-                continue
-            items, receipt = hit
-            receipts.append(receipt)
-            if items or index == len(self.directories):
-                return ProsResult(items, tuple(receipts))
-
         return await first_match(
             self.directories,
+            lambda directory: directory.cached(trade, location),
             lambda directory, last: directory.search(trade, location, retry_unbilled=last),
         )

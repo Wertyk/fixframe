@@ -1,5 +1,6 @@
 import { createParser, Renderer } from "@openuidev/react-lang";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,7 +8,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import reasons from "../../domain/reasons.json";
 import { library, promptOptions } from "./library";
+import { part } from "./schemas";
 
 afterEach(cleanup);
 
@@ -62,7 +65,7 @@ test("a dead outlet after reset shows an explanation and electricians only", asy
   await waitFor(() => expect(find_pros).toHaveBeenCalledTimes(1));
   expect(find_pros).toHaveBeenCalledWith({ trade: "electrician" });
   expect(screen.getByText(/requires an electrician/)).toBeTruthy();
-  expect(screen.getByText("Local professionals")).toBeTruthy();
+  expect(screen.getByText("Electricians near you")).toBeTruthy();
   expect(screen.queryByText("Repair steps")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -104,18 +107,26 @@ test("only a matching step can play, and unticking closes the player", async () 
     />,
   );
   await waitFor(() => expect(video_moments).toHaveBeenCalledTimes(1));
-  const steps = screen.getByText("Hold the broken pull").closest("ol");
+  const steps = screen
+    .getByText("Hold the broken pull", { selector: ".step-text" })
+    .closest("ol");
   expect(steps?.getAttribute("aria-disabled")).toBe("true");
   expect(
-    screen.getAllByRole("listitem").map((item) => item.textContent),
+    screen
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector(".step-text")?.textContent),
   ).toEqual(video_moments.mock.calls[0]?.[0].steps);
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Play/ })).toBeNull();
   const first = screen.getByLabelText("The door is supported");
   fireEvent.click(first);
   expect(steps?.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(screen.getByLabelText("Fingers are clear of the hinges"));
-  const play = await screen.findByRole("button");
-  expect(play.closest("li")?.textContent).toContain("Seat a screwdriver");
+  expect(screen.queryByRole("button", { name: /Play/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Seat a screwdriver/ }));
+  const play = await screen.findByRole("button", { name: "Play from 0:37" });
+  expect(play.closest(".step-panel")?.textContent).toContain(
+    "Seat a screwdriver",
+  );
   expect(steps?.getAttribute("aria-disabled")).toBe("false");
   expect(onStateUpdate).toHaveBeenCalledWith(
     expect.objectContaining({ $safe: true }),
@@ -128,7 +139,7 @@ test("only a matching step can play, and unticking closes the player", async () 
   fireEvent.click(first);
   expect(steps?.getAttribute("aria-disabled")).toBe("true");
   expect(screen.queryByTitle("Grip")).toBeNull();
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Play/ })).toBeNull();
   expect(onStateUpdate).toHaveBeenLastCalledWith(
     expect.objectContaining({ $safe: false }),
   );
@@ -159,6 +170,21 @@ const oakPull = {
 };
 const pinePull = { ...oakPull, id: "pine", brand: "Pine", price: 4 };
 
+test("the parts schema excludes fixed devices before display and comparison", () => {
+  for (const title of [
+    "15A GFCI outlet",
+    "GFCI",
+    "AFCI",
+    "GFI",
+    "Receptacle",
+    "Breaker",
+    "Dimmer",
+  ])
+    expect(part.safeParse({ ...oakPull, title }).success, title).toBe(false);
+  for (const title of ["Plug-in GFCI outlet tester", "Plug-in night light"])
+    expect(part.safeParse({ ...oakPull, title }).success, title).toBe(true);
+});
+
 test("part, quote and hour change the verdict without calling the host or repeating a query", async () => {
   const onAction = vi.fn();
   const onStateUpdate = vi.fn();
@@ -174,15 +200,15 @@ test("part, quote and hour change the verdict without calling the host or repeat
     />,
   );
   await screen.findByRole("radio", { name: /Oak Pull/, checked: true });
-  expect(screen.getByText(/DIY cost/).textContent).toContain("15.00 USD");
-  expect(screen.queryByText(/costs less|cost the same/)).toBeNull();
-  const quote = screen.getByLabelText("Pro quote (USD)");
+  expect(screen.getByText(/DIY \$/).textContent).toContain("DIY $15 ·");
+  expect(screen.queryByText(/DIY saves|cheaper|Same either way/)).toBeNull();
+  const quote = screen.getByLabelText("The quote you got (USD)");
   fireEvent.change(quote, { target: { value: "25" } });
-  expect(screen.getByText("Doing it yourself costs less.")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Value of one hour (USD)"), {
+  expect(screen.getByText("DIY saves $10")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Your hour is worth (USD)"), {
     target: { value: "20" },
   });
-  expect(screen.getByText("Hiring a pro costs less.")).toBeTruthy();
+  expect(screen.getByText("A pro is $10 cheaper")).toBeTruthy();
   fireEvent.click(screen.getByText("Pine Pull"));
   expect(onStateUpdate).toHaveBeenLastCalledWith(
     expect.objectContaining({ $part: "pine" }),
@@ -190,10 +216,10 @@ test("part, quote and hour change the verdict without calling the host or repeat
   expect(screen.getByRole("radio", { checked: true })).toBe(
     screen.getByRole("radio", { name: /Pine Pull/ }),
   );
-  expect(screen.getByText(/DIY cost/).textContent).toContain("24.00 USD");
-  expect(screen.getByText("Doing it yourself costs less.")).toBeTruthy();
+  expect(screen.getByText(/DIY \$/).textContent).toContain("DIY $24 ·");
+  expect(screen.getByText("DIY saves $1")).toBeTruthy();
   fireEvent.change(quote, { target: { value: "" } });
-  expect(screen.queryByText(/costs less|cost the same/)).toBeNull();
+  expect(screen.queryByText(/DIY saves|cheaper|Same either way/)).toBeNull();
   expect(onAction).not.toHaveBeenCalled();
   expect(find_parts).toHaveBeenCalledTimes(1);
   expect(find_pros).toHaveBeenCalledTimes(1);
@@ -218,7 +244,7 @@ test("a stale part id selects and prices the first item in new results", async (
   };
   const view = render(<Renderer {...props} response={repair} />);
   await screen.findByRole("radio", { name: /Pine Pull/, checked: true });
-  expect(screen.getByText(/DIY cost/).textContent).toContain("4.00 USD");
+  expect(screen.getByText(/DIY \$/).textContent).toContain("DIY $4 ·");
   view.rerender(
     <Renderer
       {...props}
@@ -229,7 +255,7 @@ test("a stale part id selects and prices the first item in new results", async (
     />,
   );
   await screen.findByRole("radio", { name: /Brass Pull/, checked: true });
-  expect(screen.getByText(/DIY cost/).textContent).toContain("18.00 USD");
+  expect(screen.getByText(/DIY \$/).textContent).toContain("DIY $18 ·");
 });
 
 test("diagnosis choices send the tapped text to the host", () => {
@@ -245,7 +271,9 @@ test("diagnosis choices send the tapped text to the host", () => {
 
 test("a stop screen is the whole visible answer", () => {
   render(<Renderer library={library} response={stop} />);
-  expect(screen.getByRole("alert").textContent).toContain("Sparks");
+  expect(screen.getByRole("alert").textContent).toContain(
+    "call a licensed electrician",
+  );
   expect(screen.getAllByRole("heading")).toHaveLength(1);
 });
 
@@ -255,7 +283,9 @@ test("the stop warning takes precedence even if the model adds repair content", 
     '[Diagnosis("Issue", "Evidence"), warning]',
   );
   render(<Renderer library={library} response={mixed} />);
-  expect(screen.getByRole("alert").textContent).toContain("Sparks");
+  expect(screen.getByRole("alert").textContent).toContain(
+    "call a licensed electrician",
+  );
   expect(screen.queryByText("Issue")).toBeNull();
 });
 
@@ -268,6 +298,56 @@ const clip = {
   quote: "Hold still",
 };
 const videoProvider = { video_moments: async () => ({ items: [clip] }) };
+
+test("pending and rejected replacement queries cannot show old clips, prices or verdicts", async () => {
+  let reject = () => {};
+  const pending = new Promise<never>((_, fail) => {
+    reject = () => fail(new Error("Unavailable"));
+  });
+  const props = {
+    library,
+    initialState: { $quote: 25 },
+    toolProvider: {
+      video_moments: vi
+        .fn()
+        .mockResolvedValueOnce({ items: [clip] })
+        .mockReturnValue(pending),
+      find_parts: vi
+        .fn()
+        .mockResolvedValueOnce({ items: [oakPull] })
+        .mockReturnValue(pending),
+      find_pros: emptyItems,
+    },
+  };
+  const view = render(<Renderer {...props} response={repair} />);
+  fireEvent.click(screen.getByLabelText("The door is supported"));
+  fireEvent.click(screen.getByLabelText("Fingers are clear of the hinges"));
+  await screen.findByRole("button", { name: /Play from/ });
+  await screen.findByText("DIY saves $10");
+  const next = repair
+    .replace("Hold the broken pull", "Brace the pull")
+    .replace("replacement cabinet pull", "drawer pull");
+  function expectNoStaleResults() {
+    expect(
+      screen.getByText("Brace the pull", { selector: ".step-text" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(/Grip|Oak Pull|\$15|DIY \$|DIY saves|cheaper/),
+    ).toBeNull();
+  }
+  view.rerender(<Renderer {...props} response={next} />);
+  expect(view.container.querySelector('[aria-busy="true"]')).toBeTruthy();
+  expectNoStaleResults();
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await act(async () => reject());
+    expect(view.container.querySelector('[aria-busy="false"]')).toBeTruthy();
+    expectNoStaleResults();
+  } finally {
+    errors.mockRestore();
+  }
+});
+
 const plan = `plan = RepairSteps(steps, clips.items, $safe)
 steps = ["Check alignment", "Check alignment", "Test the pull"]
 clips = Query("video_moments", {task: "pull", steps: steps}, {items: []})`;
@@ -288,17 +368,17 @@ test("instructions stay visible but only completed gates can enable videos", asy
   );
   expect(screen.getByText("Test the pull")).toBeTruthy();
   expect(
-    screen.getByText(/Videos unlock after the safety checks/),
+    await screen.findByText(/Videos unlock after the safety checks/),
   ).toBeTruthy();
   const ticks = screen.getAllByRole<HTMLInputElement>("checkbox");
   fireEvent.click(screen.getByLabelText("Ready"));
   expect(ticks.map((box) => box.checked)).toEqual([true, false, false, false]);
   expect(screen.getByRole("list").getAttribute("aria-disabled")).toBe("true");
   for (const box of ticks.slice(1)) fireEvent.click(box);
-  fireEvent.click(await screen.findByText(/Play/));
+  fireEvent.click(await screen.findByRole("button", { name: /Play from/ }));
   fireEvent.click(screen.getByLabelText("Dry"));
   expect(screen.queryByTitle("Grip")).toBeNull();
-  expect(screen.queryByText(/Play/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Play from/ })).toBeNull();
 });
 
 test.each(["[]", '[" "]', '["Dry", "Dry"]'])(
@@ -324,7 +404,7 @@ test.each(["[[warn]]", '[RepairScreen("Inner", [warn])]'])(
       gated.replace("[gate, plan]", `[gate, plan, ${nested}]`) +
       '\nwarn = StopScreen("Gas leak", "gas")';
     render(<Renderer library={library} response={response} />);
-    expect(screen.getByRole("alert").textContent).toContain("Gas leak");
+    expect(screen.getByRole("alert").textContent).toContain("Leave now");
     expect(screen.queryByText("Pull")).toBeNull();
     expect(screen.queryByText("Repair steps")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -337,7 +417,7 @@ test.each([true, false])(
     const props = { library, toolProvider: videoProvider };
     const view = render(<Renderer {...props} response={gated} />);
     fireEvent.click(screen.getByLabelText("Ready"));
-    fireEvent.click(await screen.findByText(/Play/));
+    fireEvent.click(await screen.findByRole("button", { name: /Play from/ }));
     const frame = screen.getByTitle("Grip");
     const response = gated.replace(
       '"Check alignment", "Check alignment", "Test the pull"',
@@ -375,14 +455,18 @@ test.each([null, -1, 1000000.001, 1e307, Number.NaN, Number.POSITIVE_INFINITY])(
     compareItems([{ ...oakPull, price }], { $quote: 25 });
     expect(await screen.findByText("Oak Pull")).toBeTruthy();
     expect(screen.getAllByText(/price unavailable/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/DIY cost|costs less|cost the same/)).toBeNull();
+    expect(
+      screen.queryByText(/DIY \$|DIY saves|cheaper|Same either way/),
+    ).toBeNull();
   },
 );
 
 test("empty results explain why no comparison is available", async () => {
   compareItems([], { $quote: 25 });
   expect(await screen.findByText(/no parts/i)).toBeTruthy();
-  expect(screen.queryByText(/DIY cost|costs less|cost the same/)).toBeNull();
+  expect(
+    screen.queryByText(/DIY \$|DIY saves|cheaper|Same either way/),
+  ).toBeNull();
 });
 
 test("only parts in the comparison currency are offered and inputs show it", async () => {
@@ -392,26 +476,26 @@ test("only parts in the comparison currency are offered and inputs show it", asy
   ]);
   await screen.findByText("Oak Pull");
   expect(screen.getAllByRole("radio")).toHaveLength(1);
-  expect(screen.getByLabelText(/Value of one hour.*USD/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText(/Pro quote.*USD/), {
+  expect(screen.getByLabelText(/Your hour is worth.*USD/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/The quote you got.*USD/), {
     target: { value: "98" },
   });
-  expect(screen.getByText("Hiring a pro costs less.")).toBeTruthy();
+  expect(screen.getByText("A pro is $2 cheaper")).toBeTruthy();
 });
 
 test("the list and verdict round half up from decimal amounts", async () => {
   compareItems([{ ...oakPull, price: 2.675 }]);
   await screen.findByText("Oak Pull");
-  expect(screen.getAllByText("2.68 USD")).toHaveLength(2);
-  expect(screen.getByText(/DIY cost/).textContent).toContain("2.68 USD");
-  fireEvent.change(screen.getByLabelText(/Pro quote/), {
+  expect(screen.getByText("$2.68")).toBeTruthy();
+  expect(screen.getByText(/DIY \$/).textContent).toContain("DIY $2.68 ·");
+  fireEvent.change(screen.getByLabelText(/The quote you got/), {
     target: { value: "2.67" },
   });
-  expect(screen.getByText("Hiring a pro costs less.")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText(/Pro quote/), {
+  expect(screen.getByText("A pro is $0.01 cheaper")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/The quote you got/), {
     target: { value: "2.675" },
   });
-  expect(screen.getByText("Both cost the same.")).toBeTruthy();
+  expect(screen.getByText("Same either way")).toBeTruthy();
 });
 
 test.each([
@@ -421,7 +505,7 @@ test.each([
 ])("invalid bound amounts %o cannot produce a verdict", async (state) => {
   compareItems([oakPull], state);
   await screen.findByText("Oak Pull");
-  expect(screen.queryByText(/costs less|cost the same/)).toBeNull();
+  expect(screen.queryByText(/DIY saves|cheaper|Same either way/)).toBeNull();
 });
 
 test("reordering alternatives keeps the selected id and its price", async () => {
@@ -438,7 +522,7 @@ test("reordering alternatives keeps the selected id and its price", async () => 
   };
   const view = render(<Renderer {...props} response={comparison} />);
   fireEvent.click(await screen.findByText("Oak Pull"));
-  expect(screen.getByText("Hiring a pro costs less.")).toBeTruthy();
+  expect(screen.getByText("A pro is $25 cheaper")).toBeTruthy();
   view.rerender(
     <Renderer
       {...props}
@@ -453,7 +537,7 @@ test("reordering alternatives keeps the selected id and its price", async () => 
   expect(screen.getByRole("radio", { checked: true })).toBe(
     screen.getByRole("radio", { name: /Oak/ }),
   );
-  expect(screen.getByText("Hiring a pro costs less.")).toBeTruthy();
+  expect(screen.getByText("A pro is $25 cheaper")).toBeTruthy();
 });
 
 test.each([{}, { $quote: 25, $hour: 1 }])(
@@ -465,7 +549,7 @@ test.each([{}, { $quote: 25, $hour: 1 }])(
       .mockResolvedValueOnce({ items: [{ ...pinePull, currency: "EUR" }] });
     const props = { library, toolProvider: { find_parts }, initialState };
     const view = render(<Renderer {...props} response={comparison} />);
-    await screen.findByLabelText(/Pro quote.*USD/);
+    await screen.findByLabelText(/The quote you got.*USD/);
     view.rerender(
       <Renderer
         {...props}
@@ -473,12 +557,13 @@ test.each([{}, { $quote: 25, $hour: 1 }])(
       />,
     );
     expect(
-      (await screen.findByLabelText<HTMLInputElement>(/Pro quote.*EUR/)).value,
+      (await screen.findByLabelText<HTMLInputElement>(/The quote you got.*EUR/))
+        .value,
     ).toBe("");
     expect(
-      screen.getByLabelText<HTMLInputElement>(/Value of one hour.*EUR/).value,
+      screen.getByLabelText<HTMLInputElement>(/Your hour is worth.*EUR/).value,
     ).toBe("");
-    expect(screen.queryByText(/costs less|cost the same/)).toBeNull();
+    expect(screen.queryByText(/DIY saves|cheaper|Same either way/)).toBeNull();
   },
 );
 
@@ -494,14 +579,15 @@ test.each(["-1", "1000001", "1e307"])(
         toolProvider={{ find_parts: async () => ({ items: [oakPull] }) }}
       />,
     );
-    const quote = await screen.findByLabelText<HTMLInputElement>(/Pro quote/);
-    const hour = screen.getByLabelText<HTMLInputElement>(/Value of one hour/);
+    const quote =
+      await screen.findByLabelText<HTMLInputElement>(/The quote you got/);
+    const hour = screen.getByLabelText<HTMLInputElement>(/Your hour is worth/);
     fireEvent.change(quote, { target: { value } });
-    expect(screen.queryByText(/costs less|cost the same/)).toBeNull();
+    expect(screen.queryByText(/DIY saves|cheaper|Same either way/)).toBeNull();
     fireEvent.change(quote, { target: { value: "25" } });
-    expect(screen.getByText("Doing it yourself costs less.")).toBeTruthy();
+    expect(screen.getByText("DIY saves $10")).toBeTruthy();
     fireEvent.change(hour, { target: { value } });
-    expect(screen.queryByText(/costs less|cost the same/)).toBeNull();
+    expect(screen.queryByText(/DIY saves|cheaper|Same either way/)).toBeNull();
     for (const [state] of onStateUpdate.mock.calls) {
       expect(state.$hour).not.toBe(Number(value));
       expect(state.$quote).not.toBe(Number(value));
@@ -515,7 +601,9 @@ test("repeated check and step text have distinct React keys", () => {
     const response = gated.replace('["Ready"]', '["Dry", "Dry"]');
     render(<Renderer library={library} response={response} />);
     expect(screen.getAllByLabelText("Dry")).toHaveLength(2);
-    expect(screen.getAllByText("Check alignment")).toHaveLength(2);
+    expect(
+      screen.getAllByText("Check alignment", { selector: ".step-text" }),
+    ).toHaveLength(2);
     expect(errors.mock.calls.flat().join(" ")).not.toMatch(
       /same key|unique.*key/i,
     );
@@ -536,10 +624,10 @@ test("duplicate product ids still select and price each offer independently", as
       })),
     );
     const premium = await screen.findByRole("radio", { name: /50\.00 USD/ });
-    expect(screen.getByText(/DIY cost/).textContent).toContain("5.00 USD");
+    expect(screen.getByText(/DIY \$/).textContent).toContain("DIY $5 ·");
     fireEvent.click(premium);
     expect(screen.getByRole("radio", { checked: true })).toBe(premium);
-    expect(screen.getByText(/DIY cost/).textContent).toContain("50.00 USD");
+    expect(screen.getByText(/DIY \$/).textContent).toContain("DIY $50 ·");
     expect(errors.mock.calls.flat().join(" ")).not.toMatch(
       /same key|unique.*key/i,
     );
@@ -600,3 +688,98 @@ test.each([
     ).toEqual([image]);
   },
 );
+
+test("the model's order cannot move the diagnosis, checks, steps or shopping blocks", () => {
+  const shuffled = repair.replace(
+    "[diagnosis, gate, plan, parts, choice, pros]",
+    "[pros, plan, parts, gate, choice, diagnosis]",
+  );
+  const { container } = render(
+    <Renderer library={library} response={shuffled} isStreaming />,
+  );
+  const headings = (selector: string) =>
+    Array.from(container.querySelectorAll(selector), (h) => h.textContent);
+  expect(headings("article > .hero h1")).toEqual(["Cracked pull"]);
+  expect(headings(".main-column h2")).toEqual([
+    "Make it safe first · general",
+    "Repair steps",
+  ]);
+  expect(headings("aside h2")).toEqual([
+    "DIY or pro",
+    "Parts",
+    "Local professionals",
+  ]);
+  expect(container.querySelectorAll(".skeleton")).toHaveLength(4);
+});
+
+test.each([
+  ["gas", "Gas smell. Get out now.", "Call 911 from outside"],
+  ["carbon_monoxide", "Carbon monoxide. Get out now.", "Call 911 from outside"],
+  ["fire", "Burning or smoke. Stay back.", "Call 911 from outside"],
+  ["electricity", "Live electricity. Don't touch it.", null],
+  ["structure", "Structural risk. Don't cut or drill.", null],
+])(
+  "a %s stop names the hazard and displays only the appropriate call action",
+  (kind, heading, call) => {
+    const response = `root = RepairScreen("Stop", [warning])
+warning = StopScreen("Replace the outlet. Call 911.", "${kind}")`;
+    render(<Renderer library={library} response={response} />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: heading ?? "" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).not.toContain(
+      "Replace the outlet",
+    );
+    const guidance = screen
+      .getAllByRole("listitem")
+      .map((row) => row.querySelector("p")?.textContent)
+      .join(" ");
+    expect(guidance).toBe(reasons[kind as keyof typeof reasons]);
+    if (kind === "fire")
+      expect(
+        screen
+          .getAllByRole("listitem")
+          .map((row) => row.querySelector("p")?.textContent),
+      ).toEqual([
+        "If there is smoke, fire, or a smoke alarm going off, get everyone out now and call 911 from outside.",
+        "Don't go back in to check.",
+        "If something only smells burnt and nothing is alarming, keep away from it, switch off its breaker only if you can reach it safely, and call a licensed electrician.",
+      ]);
+    if (call)
+      expect(
+        screen.getByRole("link", { name: call }).getAttribute("href"),
+      ).toBe("tel:911");
+    else expect(screen.queryByRole("link")).toBeNull();
+  },
+);
+
+test("a model reason cannot suppress the gas call action", () => {
+  render(
+    <Renderer
+      library={library}
+      response={
+        'root = RepairScreen("Stop", [StopScreen("Leave now.", "gas")])'
+      }
+    />,
+  );
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(screen.getByRole("link").getAttribute("href")).toBe("tel:911");
+});
+
+test("the two-line part label and store link retain the entire product title", async () => {
+  const title =
+    "Single handle replacement ceramic disc cartridge for a very long list of compatible bathroom and kitchen models";
+  const url = "https://www.walmart.com/ip/cartridge";
+  compareItems([{ ...oakPull, title, url }]);
+  const label = await screen.findByText(`Oak ${title}`);
+  expect(label.classList.contains("line-clamp-2")).toBe(true);
+  expect(label.title).toBe(`Oak ${title}`);
+  expect(
+    screen
+      .getByRole("link", { name: `View Oak ${title} at Walmart` })
+      .getAttribute("href"),
+  ).toBe(url);
+  expect(
+    screen.getByRole("heading", { name: "Parts at Walmart" }),
+  ).toBeTruthy();
+});

@@ -13,10 +13,23 @@ class SearchResult[T]:
 
 async def first_match[S, T](
     sources: tuple[S, ...],
+    cached: Callable[[S], Awaitable[tuple[tuple[T, ...], Receipt] | None]],
     search: Callable[[S, bool], Awaitable[tuple[tuple[T, ...], Receipt]]],
 ) -> SearchResult[T]:
     """Try sources in order. Only the last may retry an explicitly unbilled run."""
+    # A billed primary failure can leave just the fallback cached.
     receipts: list[Receipt] = []
+    for index, source in enumerate(sources, start=1):
+        hit = await cached(source)
+        if hit is None:
+            continue
+        items, receipt = hit
+        receipts.append(receipt)
+        if items or index == len(sources):
+            return SearchResult(items, tuple(receipts))
+
+    # PaidCalls rechecks the cache inside the shared request.
+    receipts.clear()
     for index, source in enumerate(sources, start=1):
         last = index == len(sources)
         try:

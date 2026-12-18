@@ -52,7 +52,7 @@ test("replays the initial wait, simultaneous pieces and final pause at the origi
   await vi.advanceTimersByTimeAsync(149);
   expect(events).toEqual([]);
   await vi.advanceTimersByTimeAsync(1);
-  expect(events).toEqual([{ type: "text", value: "one" }]);
+  expect(events).toEqual([{ type: "text", value: "one", ms: 150 }]);
   await vi.advanceTimersByTimeAsync(149);
   expect(events).toHaveLength(1);
   await vi.advanceTimersByTimeAsync(1);
@@ -61,7 +61,7 @@ test("replays the initial wait, simultaneous pieces and final pause at the origi
   expect(events).toHaveLength(3);
   await vi.advanceTimersByTimeAsync(1);
   await finished;
-  expect(events).toEqual(recording.events.map(({ ms: _, ...event }) => event));
+  expect(events).toEqual(recording.events);
 });
 
 test("cancel immediately clears the pending timer and stops the stream", async () => {

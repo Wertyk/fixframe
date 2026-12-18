@@ -1,0 +1,6 @@
+FixFrame uses Inter, Space Grotesk and JetBrains Mono under the
+SIL Open Font License 1.1. See OFL-1.1.txt for the full license.
+
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)

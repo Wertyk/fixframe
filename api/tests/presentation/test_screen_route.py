@@ -16,15 +16,18 @@ from app.application.screen import (
     ModelTimeout,
     ModelUnavailable,
     ScreenInput,
+    StepInput,
 )
 from app.domain.hazards import Hazard
 from app.main import create_app
 from app.presentation.screen import _REASONS, screen_router
 from tests.fakes import FakeModel
+from tests.hazard_cases import REPORTS
 
 pytestmark = pytest.mark.asyncio
 URL = "/api/screen"
 FIX_URL = URL + "/fix"
+STEP_URL = URL + "/step"
 JPEG = b"\xff\xd8\xff\xe0image"
 PNG = b"\x89PNG\r\n\x1a\nimage"
 WEBP = b"RIFF\x10\x00\x00\x00WEBPVP8 image"
@@ -104,7 +107,21 @@ async def test_order_and_no_private_logs(
             "Get everyone outside into fresh air now and call 911 or the fire department. "
             "Don't go back in until they say it is safe.",
         ),
-        ("smoke from private device", "", "fire", "get everyone out and call 911."),
+        (
+            "smoke from private device",
+            "",
+            "fire",
+            "get everyone out now and call 911 from outside.",
+        ),
+        (
+            "My smoke alarm is going off but I see no smoke",
+            "",
+            "fire",
+            "If there is smoke, fire, or a smoke alarm going off, get everyone out now and call "
+            "911 from outside. Don't go back in to check. If something only smells burnt and "
+            "nothing is alarming, keep away from it, switch off its breaker only if you can reach "
+            "it safely, and call a licensed electrician.",
+        ),
         ("sparks", "", "electricity", "Don't touch it."),
         (
             "I want to put a new breaker in the panel",
@@ -164,6 +181,38 @@ async def test_bad_fields(
 ) -> None:
     response = await client.post(URL, files={key: (None, value) for key, value in fields.items()})
     check_error(response, 422, "invalid_input")
+    assert not model.requests
+
+
+@pytest.mark.parametrize(
+    ("text", "cause"),
+    [
+        (
+            "Tap",
+            "I smell gas near the stove even when all of the knobs are in the off position.".ljust(
+                213, "x"
+            ),
+        ),
+        ("x" * 1001 + " gas is coming out", ""),
+        ("I smell gas", "x" * 201),
+        ("x" * 1001, "I smell gas"),
+        ("x" * 1001 + " I drilled through", "the gas line"),
+        ("I smell gas", "x" * 5000),
+        ("x" * 5000, "I smell gas"),
+    ],
+)
+async def test_stop_precedes_oversized_form_rejection(
+    client: httpx.AsyncClient, model: FakeModel, text: str, cause: str
+) -> None:
+    patch = {"text": text, "cause": cause, "program": "broken"}
+    for response in [
+        await client.post(URL, files={"text": (None, text), "cause": (None, cause)}),
+        await client.post(FIX_URL, json={**patch, "problems": ["Fix the root."]}),
+        await client.post(STEP_URL, json={**patch, "step": 1, "step_text": "Check"}),
+    ]:
+        first, last = events(response)
+        assert _REASONS[Hazard.GAS] in first["value"]
+        assert last == {"type": "done"}
     assert not model.requests
 
 
@@ -344,3 +393,67 @@ async def test_fix_stream_error(client: httpx.AsyncClient, model: FakeModel) -> 
     assert events(response)[-1]["type"] == "error"
     model.pieces = ()
     check_error(await client.post(FIX_URL, json=data), 504, "model_timeout")
+
+
+async def test_step_streams_the_replacement_list(
+    client: httpx.AsyncClient, model: FakeModel
+) -> None:
+    program = 'steps = ["Hold", "Pull", "Test"]\nplan = RepairSteps(steps, clips.items, $safe)'
+    model.pieces = ('steps = ["Hold", ', '"Lift gently", "Test"]')
+    data = {"text": "Tap", "cause": "Seal", "program": program, "step": 2, "step_text": "Pull"}
+    assert events(await client.post(STEP_URL, json=data)) == [
+        *({"type": "text", "value": piece} for piece in model.pieces),
+        {"type": "done"},
+    ]
+    assert model.requests == [StepInput("Tap", "Seal", program, 2, "Pull")]
+
+
+@pytest.mark.parametrize("field", ["text", "cause"])
+async def test_step_checks_hazards_before_the_model(
+    client: httpx.AsyncClient, model: FakeModel, field: str
+) -> None:
+    data = {field: "gas leak", "program": 'steps = ["Pull"]', "step": 1, "step_text": "Pull"}
+    first, last = events(await client.post(STEP_URL, json=data))
+    assert "warning = StopScreen(" in first["value"]
+    assert first["value"].endswith('", "gas")')
+    assert last == {"type": "done"}
+    assert not model.requests
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"step": 0},
+        {"step": 7},
+        {"step": True},
+        {"step_text": " "},
+        {"step_text": "a" * 161},
+        {"program": "a" * 20_001},
+        {"photo": "unexpected"},
+        {"problems": ["Change the gate"]},
+    ],
+)
+async def test_step_rejects_bad_fields(
+    client: httpx.AsyncClient, model: FakeModel, fields: dict[str, object]
+) -> None:
+    data = {"program": 'steps = ["Pull"]', "step": 1, "step_text": "Pull", **fields}
+    assert (await client.post(STEP_URL, json=data)).status_code == 422
+    assert not model.requests
+
+
+@pytest.mark.parametrize(("report", "hazard"), REPORTS)
+@pytest.mark.parametrize("field", ["text", "cause"])
+async def test_emergency_reports_stop_all_screen_routes(
+    client: httpx.AsyncClient, model: FakeModel, report: str, hazard: Hazard, field: str
+) -> None:
+    data = {field: report, "program": "broken"}
+    for response in [
+        await client.post(URL, files={field: (None, report)}),
+        await client.post(FIX_URL, json={**data, "problems": ["Fix the root."]}),
+        await client.post(STEP_URL, json={**data, "step": 1, "step_text": "Check"}),
+    ]:
+        first, last = events(response)
+        assert _REASONS[hazard] in first["value"]
+        assert first["value"].endswith(f'", "{hazard}")')
+        assert last == {"type": "done"}
+    assert not model.requests

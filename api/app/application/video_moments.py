@@ -2,25 +2,33 @@ import asyncio
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
+from weakref import WeakValueDictionary
 
-from app.application.paid_calls import Cache, ToolError
+from app.application.paid_calls import AttemptsExhausted, Cache, ClaimAttempt, ToolError
 from app.domain.spending import Receipt
 from app.domain.video_moments import (
     NumberedText,
     Subtitle,
     Video,
     VideoMoment,
+    cached_quote,
     candidates,
     eligible,
     fill_missing,
     moments,
     numbered,
+    safe_moment,
 )
 
 type Transcript = tuple[tuple[Subtitle, ...], Receipt]
+_DAILY_TRANSCRIPTS = 3
+
+
+class TranscriptBudget(Protocol):
+    async def claim(self, day: date, scope: str, limit: int) -> bool: ...
 
 
 class VideoSearch(Protocol):
@@ -32,7 +40,7 @@ class EmbedCheck(Protocol):
 
 
 class TranscriptSource(Protocol):
-    async def get(self, video_id: str) -> Transcript: ...
+    async def get(self, video_id: str, claim: ClaimAttempt) -> Transcript: ...
 
     async def cached(self, video_id: str) -> Transcript | None: ...
 
@@ -65,6 +73,11 @@ class FindVideoMoments:
     subtitles: TranscriptSource
     picker: MomentPicker
     matches: Cache[VideoMoment]
+    budget: TranscriptBudget
+    now: Callable[[], datetime] = lambda: datetime.now(UTC)
+    _searches: WeakValueDictionary[str, asyncio.Lock] = field(
+        default_factory=WeakValueDictionary, init=False, repr=False
+    )
 
     async def __call__(
         self,
@@ -72,6 +85,23 @@ class FindVideoMoments:
         steps: tuple[str, ...],
         disconnected: Callable[[], Awaitable[bool]] | None = None,
     ) -> VideoMomentsResult:
+        scope = hashlib.sha256(json.dumps([task, steps]).encode()).hexdigest()
+        # A concurrent retry must see the first lookup's final matches before
+        # deciding the search is exhausted. Different step lists run independently.
+        async with self._searches.setdefault(scope, asyncio.Lock()):
+            return await self._find(scope, task, steps, disconnected)
+
+    async def _find(
+        self,
+        scope: str,
+        task: str,
+        steps: tuple[str, ...],
+        disconnected: Callable[[], Awaitable[bool]] | None,
+    ) -> VideoMomentsResult:
+        now = self.now().astimezone(UTC)
+        negative = f"no-moments:{now.date()}:{scope}"
+        if await self.matches.get(negative, now) == ():
+            return VideoMomentsResult((), ())
         receipts: list[Receipt] = []
         requested = numbered(steps)
         videos: list[Video] = []
@@ -118,21 +148,35 @@ class FindVideoMoments:
                     if isinstance(result, BaseException):
                         raise result
 
-            # Never prepay for another transcript. Only cold calls use the purchase cap.
-            for video in cold[:3]:
-                if len(selected()) == len(requested) or (disconnected and await disconnected()):
+            async def claim() -> bool:
+                return await self.budget.claim(
+                    self.now().astimezone(UTC).date(), scope, _DAILY_TRANSCRIPTS
+                )
+
+            # Only a completed search can suppress a later retry altogether.
+            interrupted = False
+            for video in cold:
+                if len(selected()) == len(requested):
+                    break
+                if disconnected and await disconnected():
+                    interrupted = True
                     break
                 try:
-                    lines, receipt = await self.subtitles.get(video.id)
+                    lines, receipt = await self.subtitles.get(video.id, claim)
+                except AttemptsExhausted:
+                    break
                 except ToolError as error:
                     if error.code != "limit_reached":
                         raise
                     receipts.extend(error.receipts)
+                    interrupted = True
                     break
                 receipts.append(receipt)
                 if lines:
                     request = await self._request(task, requested, video, lines)
                     groups[video.id] = await self._pick(task, requested, request)
+            if not interrupted and not selected():
+                await self.matches.put(negative, (), now, timedelta(days=1))
         except ToolError as error:
             receipts.extend(error.receipts)
             if not selected():
@@ -171,12 +215,14 @@ class FindVideoMoments:
             [(s.text, s.start, s.end) for s in lines],
         ]
         key = "moments:" + hashlib.sha256(json.dumps(data).encode()).hexdigest()
-        cached = await self.matches.get(key, datetime.now(UTC))
+        cached = await self.matches.get(key, self.now())
         if cached is not None:
             cached = tuple(
-                item
+                replace(item, quote=cached_quote(item, lines))
                 for item in cached
-                if item.video == video.id and 0 <= item.second < item.end <= video.duration_seconds
+                if item.video == video.id
+                and 0 <= item.second < item.end <= video.duration_seconds
+                and safe_moment(item, lines)
             )
         return _MatchRequest(video, lines, key, cached)
 
@@ -188,5 +234,5 @@ class FindVideoMoments:
         lines = numbered(line.text for line in request.lines)
         choices = await self.picker.pick(task, request.video, steps, lines)
         result = moments(request.video, steps, request.lines, choices, task)
-        await self.matches.put(request.key, result, datetime.now(UTC), timedelta(days=7))
+        await self.matches.put(request.key, result, self.now(), timedelta(days=7))
         return result

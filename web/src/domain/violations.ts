@@ -39,10 +39,11 @@ export const sentences = {
   prosSource: "Pass the named find_pros query's items field to ProList.",
   unusedQuery: "Delete each query whose items no component uses.",
   electricalScope:
-    "Remove instructions for wiring, covers or fixed electrical work from all visible text, omit find_parts, PartsList and DiyOrPro for that work and refer it to an electrician in Diagnosis.",
+    "Remove instructions for electrical, gas supply or structural work from all visible text, omit parts and DIY comparisons for that work and refer it to a licensed professional.",
   singleGate: "Combine safety checks into one SafetyGate.",
   gateHazard: "Set the SafetyGate hazard to water, electricity or general.",
   checks: "Give SafetyGate a nonempty list of distinct, nonblank checks.",
+  diagnosisOptions: "Limit each Diagnosis option to 200 characters.",
   gateBeforeSteps:
     "Include one SafetyGate and list it before every RepairSteps component in root.",
   sharedSafe:

@@ -3,20 +3,23 @@ import type { Receipt, RepairInput, Screen } from "../domain/session";
 import type { Violation } from "../domain/violations";
 
 export type ScreenEvent =
-  | { type: "text"; value: string }
-  | { type: "done" }
+  | { type: "text"; value: string; ms?: number }
+  | { type: "done"; ms?: number }
   | { type: "error"; code: string; message: string };
 
-export type FixRequest = {
+type PatchRequest = {
   text: string;
   cause?: string;
   program: string;
-  problems: string[];
   photo?: never;
 };
 
+export type FixRequest = PatchRequest & { problems: string[] };
+type StepRequest = PatchRequest & { step: number; stepText: string };
+export type StepTarget = { plan: string; step: number; stepText: string };
+
 export type ScreenGateway = (
-  input: RepairInput | FixRequest,
+  input: RepairInput | FixRequest | StepRequest,
   signal: AbortSignal,
 ) => AsyncIterable<ScreenEvent>;
 
@@ -29,6 +32,9 @@ export type ToolGateway = (
   name: ToolName,
   args: Record<string, unknown>,
   signal: AbortSignal,
+  // Replay identifies the recording by the original screen stream, even
+  // when a video lookup has a shorter lifetime.
+  screenSignal?: AbortSignal,
 ) => Promise<ToolResult & { receipts: Receipt[] }>;
 
 export interface AreaStorage {
@@ -37,8 +43,13 @@ export interface AreaStorage {
 }
 
 export interface ProgramParser {
-  merge(program: string, patch: string): string;
-  patchStop(program: string, patch: string, piece: string): string | null;
+  merge(program: string, patch: string, target?: StepTarget): string;
+  patchStop(
+    program: string,
+    patch: string,
+    piece: string,
+    shown?: string,
+  ): string | null;
   preview(
     program: string,
     piece: string,

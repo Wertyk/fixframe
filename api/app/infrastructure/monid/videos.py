@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 
-from app.application.paid_calls import Endpoint, PaidCalls, ToolError
+from app.application.paid_calls import ClaimAttempt, Endpoint, PaidCalls, ToolError
 from app.application.video_moments import Transcript
 from app.domain.spending import Receipt
 from app.domain.video_moments import Subtitle, Video
@@ -109,9 +109,9 @@ def _subtitles(output: object, video_id: str) -> tuple[Subtitle, ...]:
 class MonidSubtitles:
     calls: PaidCalls[Subtitle]
 
-    async def get(self, video_id: str) -> Transcript:
+    async def get(self, video_id: str, claim: ClaimAttempt | None = None) -> Transcript:
         return await self.calls.run(
-            _SUBTITLES, _inputs(video_id), lambda output: _subtitles(output, video_id)
+            _SUBTITLES, _inputs(video_id), lambda output: _subtitles(output, video_id), claim
         )
 
     async def cached(self, video_id: str) -> Transcript | None:

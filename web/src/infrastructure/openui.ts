@@ -11,6 +11,13 @@ import {
   tokenize,
   walkAST,
 } from "@openuidev/lang-core";
+import type { StepTarget } from "../application/ports";
+import {
+  type Hazard,
+  isHazard,
+  reasons,
+  strongest,
+} from "../domain/hazards.ts";
 import {
   type Component,
   type Program,
@@ -179,29 +186,157 @@ function readStatements(raw: string) {
   return { expressions, statements, issues };
 }
 
-function hasWarning(raw: string) {
-  if (!raw.includes("StopScreen")) return false;
-  let found = false;
-  const inspect = (node: ASTNode) => {
-    if (node.k === "Comp" && node.name === "StopScreen") found = true;
-  };
-  const tokens = tokenize(raw);
-  const spans = split(tokens);
-  for (const statement of spans)
-    walkAST(parseExpression(statement.tokens), inspect);
-  // split skips bare calls in a malformed program. Inspect those as expressions too.
-  if (!found && !coversSource(raw, spans)) {
-    for (const [i, token] of tokens.entries()) {
-      if (token.v === "StopScreen") inspect(parseExpression(tokens.slice(i)));
-    }
+const componentKind = tokenize("StopScreen()")[0]?.t;
+const openParen = tokenize("(")[0]?.t;
+const closeParen = closing.get(openParen);
+const newline = tokenize("\n")[0]?.t;
+
+// Check every token, even in gaps skipped by split or after the leading
+// expression consumed by parseExpression. Strings and comments are inert.
+function warningCalls(tokens: ReturnType<typeof tokenize>) {
+  const values = tokens.filter((token) => token.t !== newline);
+  return values
+    .flatMap((token, i) =>
+      token.t === componentKind &&
+      token.v === "StopScreen" &&
+      values[i + 1]?.t === openParen
+        ? [i]
+        : [],
+    )
+    .map((i) => {
+      // The only valid arguments are two literals or references, with an
+      // optional trailing comma. Don't let parseExpression auto-close a call.
+      const call = values.slice(i, i + 7);
+      const end = call.findIndex(({ t }) => t === closeParen);
+      if (end < 0) return undefined;
+      const node = parseExpression(call.slice(0, end + 1));
+      return node.k === "Comp" && node.args.length === 2 ? node : undefined;
+    });
+}
+
+function resolveString(value: ASTNode | undefined, statements: Statements) {
+  const seen = new Set<string>();
+  while (value?.k === "Ref" && !seen.has(value.n)) {
+    seen.add(value.n);
+    value = statements.get(value.n);
   }
-  return found;
+  return value?.k === "Str" ? value.v : undefined;
+}
+
+// Only a closed statement can trigger a stop by itself. A bare or trailing
+// warning still constrains every fix, including a standalone stop patch.
+function inspectWarnings(program: string, patch: string) {
+  let hasWarning = false;
+  let hazard: Hazard | undefined;
+  let complete = false;
+  if (!program.includes("StopScreen") && !patch.includes("StopScreen"))
+    return { hasWarning, hazard, complete };
+  const statements: Statements = new Map();
+  const calls: Call[] = [];
+
+  function inspect(call: Call, assigned: boolean) {
+    const kind = resolveString(call.args[1], statements);
+    if (!isHazard(kind)) return;
+    hazard = strongest(hazard, kind);
+    if (assigned && resolveString(call.args[0], statements)?.trim())
+      complete = true;
+  }
+
+  for (const raw of [program, patch]) {
+    const stream = tokenize(raw);
+    const warnings = warningCalls(stream);
+    if (warnings.length) hasWarning = true;
+    for (const { id, tokens, start, end } of split(stream)) {
+      const expression = parseExpression(tokens);
+      if (expression.k === "Comp" && expression.name === "StopScreen") {
+        // A malformed tail on the same line cannot undo the first closed call.
+        const [call] = warningCalls(tokens);
+        if (call) calls.push(call);
+      } else {
+        if (
+          !wholeValue(tokens, expression) ||
+          autoClose(raw.slice(start, end)).wasIncomplete
+        )
+          continue;
+        statements.set(id, expression);
+        walkAST(expression, (node) => {
+          if (
+            node.k === "Comp" &&
+            node.name === "StopScreen" &&
+            node.args.length === 2
+          )
+            calls.push(node);
+        });
+      }
+      // A reference may be supplied or overwritten at any statement boundary.
+      for (const call of calls) inspect(call, true);
+    }
+    for (const call of warnings) if (call) inspect(call, false);
+  }
+  return { hasWarning, hazard, complete };
+}
+
+export function stopHazard(program: string, patch = "") {
+  const { complete, hazard } = inspectWarnings(program, patch);
+  return complete ? hazard : undefined;
+}
+
+export function stopProgram(hazard: Hazard) {
+  return (
+    'root = RepairScreen("Stop", [warning])\nwarning = StopScreen(' +
+    JSON.stringify(reasons[hazard]) +
+    ", " +
+    JSON.stringify(hazard) +
+    ")"
+  );
+}
+
+function replacementStep(
+  program: string,
+  patch: Statements,
+  target: StepTarget,
+) {
+  const { statements } = readStatements(program);
+  const plan = statements.get(target.plan);
+  if (plan?.k !== "Comp" || plan.name !== "RepairSteps") return false;
+  const id = reference(plan.args[0]);
+  if (!id || patch.size !== 1) return false;
+  const before = literal(statements.get(id));
+  const after = literal(patch.get(id));
+  const index = target.step - 1;
+  if (
+    !Array.isArray(before) ||
+    !Array.isArray(after) ||
+    before.length !== after.length ||
+    before[index] !== target.stepText ||
+    !after.every(
+      (text, i) =>
+        typeof text === "string" &&
+        (i === index
+          ? text.trim() !== target.stepText.trim()
+          : text === before[i]),
+    )
+  )
+    return false;
+
+  // The validated plan and its video query each reference this list once.
+  // A third use (e.g. as the safety checks) would change other content too.
+  let uses = 0;
+  for (const expression of statements.values()) {
+    walkAST(expression, (node) => {
+      if (reference(node) === id) uses++;
+    });
+  }
+  if (uses !== 2) return false;
+  const items = after.map((text) => JSON.stringify(text)).join(", ");
+  return `${id} = [${items}]`;
 }
 
 export function mergeProgram(
   program: string,
   patch: string,
   isStop: (source: string) => boolean,
+  target?: StepTarget,
 ) {
   // OpenUI skips malformed lines and prunes unreachable statements. Don't let
   // an echo or truncated patch appear to fix the screen by dropping a warning.
@@ -213,9 +348,22 @@ export function mergeProgram(
     patch.trim() === program.trim()
   )
     throw new Error("Expected changed, complete statements.");
-  const merged = mergeStatements(program, patch);
-  if ((hasWarning(program) || hasWarning(patch)) && !isStop(merged))
-    throw new Error("A repair cannot discard a stop warning.");
+  // Check the raw patch before mergeStatements prunes unreferenced changes.
+  const change = target ? replacementStep(program, statements, target) : patch;
+  if (!change)
+    throw new Error("Expected a replacement for only the requested step.");
+  const merged = mergeStatements(program, change);
+  const warnings = inspectWarnings(program, patch);
+  if (warnings.hasWarning) {
+    const hazard = stopHazard(merged);
+    if (
+      !isStop(merged) ||
+      !hazard ||
+      strongest(hazard, warnings.hazard) !== hazard
+    )
+      throw new Error("A repair cannot discard or weaken a stop warning.");
+    return stopProgram(hazard);
+  }
   return merged;
 }
 

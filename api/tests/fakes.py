@@ -1,16 +1,16 @@
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 
-from app.application.screen import FixInput, ScreenInput
+from app.application.screen import ModelInput
 
 
 @dataclass
 class FakeModel:
     pieces: tuple[str, ...] = ()
     failure: Exception | None = None
-    requests: list[ScreenInput | FixInput] = field(default_factory=list)
+    requests: list[ModelInput] = field(default_factory=list)
 
-    def stream(self, request: ScreenInput | FixInput) -> AsyncGenerator[str]:
+    def stream(self, request: ModelInput) -> AsyncGenerator[str]:
         self.requests.append(request)
         return self._stream()
 

@@ -90,7 +90,7 @@ async def test_partial_answer_restart_cache_and_shared_parts_budget(
                     "video_id": VIDEO["id"],
                     "items": [
                         {"text": "Pull out", "start_time": 99.87, "end_time": 101.2},
-                        {"text": "the drawer.", "start_time": 101, "end_time": 104},
+                        {"text": "the drawer slowly.", "start_time": 101, "end_time": 104},
                     ],
                 }
             ],
@@ -131,7 +131,7 @@ async def test_partial_answer_restart_cache_and_shared_parts_budget(
                 "second": 97,
                 "end": 131,
                 "title": VIDEO["title"],
-                "quote": "Pull out the drawer.",
+                "quote": "Pull out the drawer slowly.",
             }
         ]
         search, subtitles = response.json()["receipts"]
@@ -299,13 +299,72 @@ async def test_disconnect_stops_subtitle_purchases(
         "method": "POST",
         "path": PATH,
         "query_string": b"",
-        "headers": [(b"content-type", b"application/json")],
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"x-video-lookup", b"123456781234456789ab123456789abc"),
+        ],
     }
     async with (
         client(provider, lambda _: httpx.Response(200), model, limit=18000),
         asyncio.timeout(3),
     ):
-        await create_app()(scope, receive, send)
+        app = create_app()
+        await app(scope, receive, send)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as api:
+            missing = await api.post(
+                f"{PATH}/receipts",
+                headers={"X-Video-Lookup": "00000000-1234-4567-89ab-123456789abc"},
+            )
+            recovered = await api.post(
+                f"{PATH}/receipts",
+                headers={"X-Video-Lookup": "12345678-1234-4567-89ab-123456789abc"},
+            )
+        assert missing.json() == {"items": [], "receipts": []}
+        assert recovered.json() == {
+            "items": [],
+            "receipts": json.loads(messages[-1]["body"])["receipts"],
+        }
     assert len(purchases) == int(after_first)
     if after_first:
         assert sum(r["micro_dollars"] for r in json.loads(messages[-1]["body"])["receipts"]) == 6000
+
+
+@pytest.mark.parametrize("cost", [0, 6000])
+async def test_three_cached_empty_or_unusable_transcripts_leave_attempts_for_fourth(
+    client: Callable[..., httpx.AsyncClient], cost: int
+) -> None:
+    ids = [f"drawer_{n}-xy" for n in range(1, 5)]
+    purchases: list[str] = []
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["provider"] == "sft":
+            return completed({"videos": [{**VIDEO, "id": key} for key in ids]}, 0)
+        key = body["input"]["body"]["video_id"]
+        purchases.append(key)
+        if key != ids[-1]:
+            return completed([], cost)
+        return completed(
+            [{"items": [{"text": "Release the two drawer clips.", "start_time": 9}]}], 6000
+        )
+
+    def match(request: httpx.Request) -> httpx.Response:
+        text = '{"matches":[{"step":1,"line":1}]}'
+        return httpx.Response(
+            200,
+            json={
+                "message": {"role": "assistant", "content": text},
+                "done": True,
+                "done_reason": "stop",
+            },
+        )
+
+    async with client(provider, lambda _: httpx.Response(200), match, limit=24000) as api:
+        first = await api.post(PATH, json=QUERY)
+        assert first.json()["items"] == [] and purchases == ids[:3]
+        fresh = await api.post(PATH, json={"task": "Another drawer", "steps": ["Release clips"]})
+    assert [item["video"] for item in fresh.json()["items"]] == [ids[-1]]
+    assert purchases == ids
+    assert sum(r["micro_dollars"] for r in fresh.json()["receipts"]) == 6000

@@ -18,6 +18,22 @@ PRODUCT = {
 }
 
 
+def test_fixed_equipment_is_excluded_before_the_product_cutoff() -> None:
+    titles = [
+        "15A GFCI outlet",
+        "GFCI",
+        "Grounded receptacle",
+        "AFCI",
+        "GFI",
+        "Dimmer",
+        "Circuit breaker",
+        "Plug-in GFCI outlet tester",
+        "Plug-in night light",
+    ]
+    products = [{**PRODUCT, "title": title, "product_id": title} for title in titles]
+    assert [part.title for part in HOME_DEPOT.products({"products": products})] == titles[-2:]
+
+
 def test_drop_invalid_products_before_the_six_item_cutoff() -> None:
     bad = [
         None,

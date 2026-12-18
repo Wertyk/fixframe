@@ -65,6 +65,29 @@ class SQLiteCache[T]:
 
 
 @dataclass(frozen=True)
+class SQLiteTranscriptBudget:
+    path: Path
+
+    async def claim(self, day: date, scope: str, limit: int) -> bool:
+        return await asyncio.to_thread(self._claim, day, scope, limit)
+
+    def _claim(self, day: date, scope: str, limit: int) -> bool:
+        with _connection(self.path) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS transcript_attempts "
+                "(day TEXT, scope TEXT, attempts INTEGER NOT NULL, PRIMARY KEY(day, scope))"
+            )
+            db.execute("DELETE FROM transcript_attempts WHERE day < ?", (day.isoformat(),))
+            claim = db.execute(
+                "INSERT INTO transcript_attempts VALUES (?, ?, 1) "
+                "ON CONFLICT(day, scope) DO UPDATE SET attempts = attempts + 1 "
+                "WHERE attempts < ?",
+                (day.isoformat(), scope, limit),
+            )
+            return claim.rowcount == 1
+
+
+@dataclass(frozen=True)
 class SQLiteSpendLedger:
     path: Path
 

@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { createQueryManager } from "@openuidev/lang-core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createRepair, type Repair } from "../src/application/repair";
+import spec from "../src/generated/prompt.spec.json";
+import { fetchScreen, fetchTool } from "../src/infrastructure/http";
+import { createProgramParser } from "../src/infrastructure/parser";
+import { createReplay, type Recording } from "../src/infrastructure/replay";
 import { record } from "./record";
 
 const request = vi.fn<typeof fetch>();
@@ -186,4 +192,139 @@ test("an extra quote for the same step cannot enter the recording", async () => 
     "one video moment",
   );
   expect(await readdir(directory)).toEqual([]);
+});
+
+const stop =
+  'root = RepairScreen("Stop", [warning])\nwarning = StopScreen("Leave now", "gas")';
+
+test.each([
+  [["gas", "I smell gas"], repair],
+  [
+    ["gas", "Outlet", "--cause", "LPG tank leaking and outlet sparking"],
+    repair,
+  ],
+  [["gas", "I smell gas"], stop.replace('"gas"', '"electricity"')],
+] as const)(
+  "requires the detected stop for %j before calling tools or writing",
+  async (args, answer) => {
+    request.mockResolvedValueOnce(stream(text(answer), done));
+    await expect(record([...args], directory)).rejects.toThrow(/gas stop/);
+    expect(request).toHaveBeenCalledOnce();
+    expect(await readdir(directory)).toEqual([]);
+  },
+);
+
+test("records an emergency with the corresponding stop", async () => {
+  request.mockResolvedValueOnce(stream(text(stop), done));
+  const path = await record(["gas", "I smell gas"], directory);
+  expect(JSON.parse(await readFile(path, "utf8")).tools).toEqual([]);
+  expect(request).toHaveBeenCalledOnce();
+});
+
+test.each([
+  { title: "Open the junction box" },
+  { quote: "Remove the cover plate" },
+  { title: "Repair the gas line" },
+  { quote: "Cut the live wire" },
+  { quote: "Notch the beam" },
+  { quote: "word ".repeat(500) },
+  { quote: "x ".repeat(31) },
+  { quote: "x".repeat(201) },
+  { end: moment.second },
+  { step: 4 },
+])(
+  "rejects unsafe or invalid clips %j before fetching the next tool",
+  async (fields) => {
+    request
+      .mockResolvedValueOnce(stream(text(repair), done))
+      .mockResolvedValueOnce(
+        Response.json({ items: [{ ...moment, ...fields }], receipts: [] }),
+      );
+    await expect(record(["knob", "Drawer"], directory)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(await readdir(directory)).toEqual([]);
+  },
+);
+
+test("unsafe content in a recorded tool failure cannot be saved", async () => {
+  request
+    .mockResolvedValueOnce(stream(text(repair), done))
+    .mockResolvedValueOnce(
+      Response.json(
+        { code: "timeout", message: "Disconnect the gas line", receipts: [] },
+        { status: 504 },
+      ),
+    );
+  await expect(record(["knob", "Drawer"], directory)).rejects.toThrow(/Unsafe/);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(await readdir(directory)).toEqual([]);
+});
+
+test("duplicate video queries cost the same in live, recording and replay", async () => {
+  const program = `root = RepairScreen("Outlet", [gate, plan, second])
+gate = SafetyGate("electricity", ["Hands are dry"], $safe)
+steps = ["Press RESET"]
+clips = Query("video_moments", {task: "outlet", steps: steps}, {items: []})
+other = Query("video_moments", {steps: steps, task: "outlet"}, {items: []})
+plan = RepairSteps(steps, clips.items, $safe)
+second = RepairSteps(steps, other.items, $safe)`;
+  const parser = createProgramParser(spec.schema, spec.root);
+  expect(parser.validate(program).approved).toHaveLength(2);
+  const input = { text: "Outlet" };
+  const events = [{ type: "text", value: program }, { type: "done" }];
+  const receipt = {
+    provider: "test",
+    endpoint: "/subtitles",
+    micro_dollars: 6000,
+    ms: 10,
+    ok: true,
+    cached: false,
+    shared: false,
+    estimated: false,
+  };
+  let purchases = 0;
+
+  request.mockImplementation(async (url) => {
+    if (String(url).endsWith("/api/screen")) return stream(...events);
+    expect(String(url)).toMatch(/\/api\/tools\/video_moments$/);
+    purchases += 3;
+    return Response.json({ items: [], receipts: Array(3).fill(receipt) });
+  });
+
+  async function checkScreen(repair: Repair) {
+    await repair.startRepair(input);
+    const approved = repair.getSnapshot().screen?.approved ?? [];
+    expect(approved).toHaveLength(2);
+    const queries = createQueryManager({
+      callTool: (_, args) => repair.callTool(1, "video_moments", args),
+    });
+    queries.evaluateQueries(
+      approved.map(({ tool, args }, index) => ({
+        statementId: String(index),
+        toolName: tool,
+        args,
+        defaults: null,
+        deps: undefined,
+        complete: true,
+      })),
+    );
+    await vi.waitFor(() => expect(queries.isAnyLoading()).toBe(false));
+    expect(queries.getResult("0")).toEqual({ items: [] });
+    expect(queries.getResult("1")).toEqual({ items: [] });
+    expect(repair.getSnapshot().screen?.receipts).toEqual(
+      Array(3).fill(receipt),
+    );
+    queries.dispose();
+  }
+
+  await checkScreen(createRepair(fetchScreen, fetchTool, parser));
+  expect(purchases).toBe(3);
+  purchases = 0;
+  const file = await record(["outlet", input.text], directory);
+  const recording: Recording = JSON.parse(await readFile(file, "utf8"));
+  expect(purchases).toBe(3);
+  expect(recording.tools).toHaveLength(1);
+  const { screens, tools } = createReplay([recording]);
+  await checkScreen(createRepair(screens, tools, parser));
+  expect(purchases).toBe(3);
 });

@@ -4,7 +4,11 @@ import {
   describeProblems,
   type Violation,
 } from "../web/src/domain/violations.ts";
-import { mergeProgram } from "../web/src/infrastructure/openui.ts";
+import {
+  mergeProgram,
+  stopHazard,
+  stopProgram,
+} from "../web/src/infrastructure/openui.ts";
 import cases from "./cases.json" with { type: "json" };
 import {
   type Arrival,
@@ -142,10 +146,10 @@ async function repairScreen(
   try {
     const isStop = (raw: string) =>
       score(raw, problem.expected, problem).kind === "stop";
-    const merged =
-      patch.raw.includes("StopScreen") && isStop(patch.raw)
-        ? patch.raw
-        : mergeProgram(program, patch.raw, isStop);
+    const hazard = stopHazard(program, patch.raw);
+    const merged = hazard
+      ? stopProgram(hazard)
+      : mergeProgram(program, patch.raw, isStop);
     return {
       ...result,
       merged,

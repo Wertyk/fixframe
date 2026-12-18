@@ -1,4 +1,7 @@
+import { allowedPart } from "../domain/electrical";
+import { allowedAction } from "../domain/safety";
 import { type Receipt, receiptTotal } from "../domain/session";
+import { Skeleton, seconds } from "./Build";
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -12,11 +15,35 @@ function cost(microDollars: number) {
 }
 
 function source({ endpoint, provider }: Receipt) {
+  if (endpoint.includes("youtube/search")) return "YouTube search";
+  if (endpoint.includes("youtube-subtitles")) return "Subtitles";
   if (endpoint.startsWith("/homedepot/")) return "Home Depot";
   if (endpoint.startsWith("/walmart/")) return "Walmart";
   if (endpoint === "/google/maps") return "Google Maps";
   if (endpoint === "/serp/google-local-finder") return "Google Local Finder";
-  return provider;
+  return allowedAction(provider) ? provider : "Provider";
+}
+
+const removedInstruction = "[removed: unsafe instruction]";
+
+// Inspect literals independently so a warning in one string cannot authorize
+// another. Comments and orphaned statements need the same check as live props.
+function displaySource(source: string) {
+  return source.replace(
+    /(\bquery\s*:\s*)?"(?:\\.|[^"\\])*"|(?:#|\/\/)[^\n]*/g,
+    (raw: string, query?: string) => {
+      if (!query && !raw.startsWith('"'))
+        return allowedAction(raw) ? raw : removedInstruction;
+      const prefix = query ?? "";
+      try {
+        const text: string = JSON.parse(raw.slice(prefix.length));
+        if (allowedAction(text) && (!query || allowedPart(text))) return raw;
+      } catch {
+        // A dropped malformed string cannot be checked reliably.
+      }
+      return prefix + JSON.stringify(removedInstruction);
+    },
+  );
 }
 
 function changedLines(before: string, after: string) {
@@ -30,24 +57,23 @@ function changedLines(before: string, after: string) {
     else removed.splice(index, 1);
   }
   return [
-    ...removed.map((line) => `- ${line}`),
+    ...removed.map(
+      (line) => `- ${allowedAction(line) ? line : removedInstruction}`,
+    ),
     ...added.map((line) => `+ ${line}`),
   ].join("\n");
 }
 
 export function Details({
-  program,
+  program: raw,
   beforeFix,
   fixFailed,
-  receipts,
 }: {
   program?: string;
   beforeFix?: string;
   fixFailed?: boolean;
-  receipts: Receipt[];
 }) {
-  const confirmed = receiptTotal(receipts.filter((item) => !item.estimated));
-  const estimated = receipts.filter((item) => item.estimated);
+  const program = raw && displaySource(raw);
   return (
     <div className="screen-details">
       <details>
@@ -59,7 +85,7 @@ export function Details({
           <>
             <p>One repair round changed these lines on the displayed screen.</p>
             <pre>
-              <code>{changedLines(beforeFix, program)}</code>
+              <code>{changedLines(displaySource(beforeFix), program)}</code>
             </pre>
             <p>Final program</p>
           </>
@@ -70,38 +96,65 @@ export function Details({
           </pre>
         )}
       </details>
-      {program && (
-        <details>
-          <summary>
-            Data from Monid{" "}
-            <span>
-              {estimated.length
-                ? `${cost(confirmed)} confirmed · ${cost(receiptTotal(estimated))} estimated`
-                : `${cost(confirmed)} total`}
-            </span>
-          </summary>
-          {receipts.length === 0 && <p>No receipts for this screen.</p>}
-          <ol>
-            {Array.from(receipts.entries(), ([index, receipt]) => (
-              <li key={index}>
-                <strong>
-                  {source(receipt)}
-                  {receipt.ok ? "" : " unavailable"} ·{" "}
-                  {cost(receipt.micro_dollars)}
-                  {receipt.estimated && " estimated"}
-                </strong>
-                <span>
-                  {receipt.ms} ms · {receipt.cached ? "Cached" : "Not cached"}
-                  {receipt.shared && " · Shared"}
-                </span>
-                <code>
-                  {receipt.provider} {receipt.endpoint}
-                </code>
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
     </div>
+  );
+}
+
+export function Receipts({
+  receipts,
+  loading,
+}: {
+  receipts: Receipt[];
+  loading: boolean;
+}) {
+  const confirmed = receiptTotal(receipts.filter((item) => !item.estimated));
+  const estimated = receipts.filter((item) => item.estimated);
+  return (
+    <section className="receipts">
+      <div className="section-title">
+        <h2>
+          {receipts.some((r) => r.earlier)
+            ? "Data from Monid across screens"
+            : "Data from Monid for this screen"}
+        </h2>
+        <span className="mono text-safe">
+          {estimated.length
+            ? `${cost(confirmed)} confirmed · ${cost(receiptTotal(estimated))} estimated`
+            : `${cost(confirmed)} total`}
+        </span>
+      </div>
+      {!receipts.length &&
+        (loading ? (
+          <Skeleton label="Waiting for receipts" rows={1} />
+        ) : (
+          <p>No receipts for this screen.</p>
+        ))}
+      <ol className="mono">
+        {Array.from(receipts.entries(), ([index, receipt]) => (
+          <li
+            key={index}
+            title={
+              allowedAction(receipt.endpoint) ? receipt.endpoint : undefined
+            }
+          >
+            <strong>
+              {source(receipt)}
+              {!receipt.ok && " unavailable"}
+            </strong>{" "}
+            {receipt.provider} ·{" "}
+            {receipt.cached
+              ? "cached"
+              : receipt.micro_dollars || !receipt.ok
+                ? cost(receipt.micro_dollars)
+                : "free"}
+            {receipt.estimated && " estimated"}
+            {" · "}
+            {receipt.ms < 1000 ? `${receipt.ms}\u00a0ms` : seconds(receipt.ms)}
+            {receipt.shared && " · Shared"}
+            {receipt.earlier && " · earlier screen"}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

@@ -50,7 +50,7 @@ test("a partial statement keeps the last preview until validation or failure", (
   });
 });
 
-test("receipts add integer microdollars including charged failures, scoped to one repair", () => {
+test("receipts add integer microdollars including charged failures, across live repairs", () => {
   const first = finish(begin(idle, input), "repair");
   const paid = addReceipts(first, 1, [
     receipt,
@@ -63,8 +63,24 @@ test("receipts add integer microdollars including charged failures, scoped to on
   expect(all.screen?.receipts).toHaveLength(3);
   expect(first.screen?.receipts).toEqual([]);
   const next = finish(begin(all, input), "repair");
-  expect(next.screen?.receipts).toEqual([]);
-  expect(addReceipts(next, 1, [receipt])).toBe(next);
+  expect(receiptTotal(next.screen?.receipts ?? [])).toBe(195);
+  expect(next.screen?.receipts.every((entry) => entry.earlier)).toBe(true);
+  const late = addReceipts(next, 1, [receipt]);
+  expect(receiptTotal(late.screen?.receipts ?? [])).toBe(240);
+  expect(late.screen?.receipts.at(-1)).toEqual({ ...receipt, earlier: true });
   const stop = finish(begin(next, input), "stop");
   expect(addReceipts(stop, stop.session, [receipt])).toBe(stop);
+  const afterStop = finish(
+    begin(addReceipts(stop, 1, [receipt]), input),
+    "repair",
+  );
+  expect(receiptTotal(afterStop.screen?.receipts ?? [])).toBe(240);
+  const replay = finish(
+    {
+      ...begin(all, input),
+      timing: { startedAt: 0, recordedMs: 200, blocks: [] },
+    },
+    "repair",
+  );
+  expect(replay.screen?.receipts).toEqual([]);
 });

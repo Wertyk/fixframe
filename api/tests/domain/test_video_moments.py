@@ -37,11 +37,11 @@ def test_only_requested_steps_and_existing_lines_are_allowed() -> None:
 def test_first_valid_step_and_line_win_and_quotes_are_verbatim() -> None:
     choices = [(1, None), (1, 1), (1, 2), (2, 1), (2, 4), (2, 4)]
     assert moments(VIDEO, STEPS, LINES, choices) == (
-        VideoMoment(1, "clip", 0, "Door repair", "First, lift the small latch", 30),
-        VideoMoment(2, "clip", 97, "Door repair", "Pull it out!", 129),
+        VideoMoment(1, "clip", 0, "Door repair", "First, lift the small latch above the pin.", 30),
+        VideoMoment(2, "clip", 97, "Door repair", "", 129),
     )
     (penultimate,) = moments(VIDEO, STEPS, LINES, [(2, 3)])
-    assert penultimate.quote == "above the pin."
+    assert penultimate.quote == ""
     assert penultimate.second == 3
 
 
@@ -71,7 +71,7 @@ def test_clip_end_uses_next_match_line_end_and_duration_in_time_order() -> None:
     clips = moments(VIDEO, steps, lines, [(1, 3), (2, 1), (3, 4)])
     by_step = {clip.step: clip for clip in clips}
     assert by_step[2].end == by_step[1].second
-    assert by_step[2].quote == lines[0].text
+    assert by_step[2].quote == ""
     assert by_step[1].end == 76
     assert by_step[3].end == VIDEO.duration_seconds
 
@@ -79,8 +79,8 @@ def test_clip_end_uses_next_match_line_end_and_duration_in_time_order() -> None:
 def test_short_quote_cannot_include_a_following_instruction_or_another_match() -> None:
     for text in ["Remove the pin.", "Now pull it out."]:
         lines = (Subtitle("Lift latch", 40), Subtitle(text, 43))
-        assert moments(VIDEO, STEPS, lines, [(1, 1)])[0].quote == "Lift latch"
-        assert moments(VIDEO, STEPS, lines, [(1, 1), (2, 2)])[0].quote == "Lift latch"
+        assert moments(VIDEO, STEPS, lines, [(1, 1)])[0].quote == ""
+        assert moments(VIDEO, STEPS, lines, [(1, 1), (2, 2)])[0].quote == ""
 
 
 def test_electrical_clip_checks_entire_window_including_lead_in() -> None:
@@ -93,7 +93,33 @@ def test_electrical_clip_checks_entire_window_including_lead_in() -> None:
             VIDEO, numbered([step]), (match, Subtitle("Move the wires", when)), [(1, 1)]
         )
     (clip,) = moments(VIDEO, numbered([step]), (match, Subtitle("Touch wiring", 70)), [(1, 1)])
-    assert clip.quote == step and clip.end == 70
+    assert clip.quote == "" and clip.end == 70
+
+
+@pytest.mark.parametrize("lead_end", [9.5, 10.5, None])
+def test_inaudible_negation_cannot_authorize_an_instruction(lead_end: float | None) -> None:
+    lines = (
+        Subtitle("Do not", 8, lead_end),
+        Subtitle("touch the wires.", 10, 11.9),
+        Subtitle("Press the reset button.", 12.2, 14),
+    )
+    assert not moments(VIDEO, STEPS, lines, [(1, 3)])
+    # A complete warning within playback is safe.
+    audible = (Subtitle("Do not", 10), Subtitle("touch the wires.", 11), lines[2])
+    assert moments(VIDEO, STEPS, audible, [(1, 3)])
+
+
+@pytest.mark.parametrize(
+    "warning",
+    [("Do not touch the wires.",), ("Do not touch", "the wires.")],
+)
+def test_clip_cannot_start_inside_a_caption_containing_a_warning(warning: tuple[str, ...]) -> None:
+    lines = (
+        Subtitle(warning[0], 9, 11),
+        *(Subtitle(text, 11, 12) for text in warning[1:]),
+        Subtitle("Press the reset button.", 12.2, 14),
+    )
+    assert not moments(VIDEO, STEPS, lines, [(1, len(lines))])
 
 
 def test_clip_filter_matches_web_electrical_examples() -> None:
@@ -107,6 +133,60 @@ def test_clip_filter_matches_web_electrical_examples() -> None:
 
 
 def test_continuation_does_not_introduce_a_new_instruction() -> None:
-    lines = (Subtitle("Lift", 40), Subtitle("the latch. Remove the pin.", 43))
+    lines = (Subtitle("Lift", 40), Subtitle("the small brass latch. Remove the pin.", 43))
     (clip,) = moments(VIDEO, STEPS, lines, [(1, 1)])
-    assert clip.quote == "Lift the latch."
+    assert clip.quote == "Lift the small brass latch."
+
+
+@pytest.mark.parametrize(
+    "captions",
+    [
+        (Subtitle("remove the", 14), Subtitle("outlet cover plate and get access", 16)),
+        (Subtitle("remove the outlet cover plate", 30),),
+        (Subtitle("Disconnect the", 39), Subtitle("gas line", 44)),
+        (Subtitle("Cut the", 34), Subtitle("live", 35), Subtitle("wire", 36)),
+        (Subtitle("notch the beam", 4, 11),),
+        (Subtitle("remove the", 9), Subtitle("cover plate", 10)),
+    ],
+)
+def test_entire_transcript_including_lead_in_is_checked_for_any_task(
+    captions: tuple[Subtitle, ...],
+) -> None:
+    match = Subtitle("press the reset button here", 12, 15)
+    lines = tuple(sorted((*captions, match), key=lambda row: row.start))
+    for steps in (numbered(["Press RESET"]), STEPS):
+        assert not moments(VIDEO, steps, lines, [(1, lines.index(match) + 1)], "door latch")
+
+
+def test_unsafe_video_title_or_text_beyond_quote_limit_blocks_playback() -> None:
+    assert not moments(Video("clip", "Open the junction box", 100), STEPS, LINES, [(1, 1)])
+    lines = (Subtitle("word " * 500 + "Remove the gas meter.", 12),)
+    assert not moments(VIDEO, STEPS, lines, [(1, 1)])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("word " * 500, ""),
+        ("word " * 30 + "last.", ""),
+        ("word " * 29 + "last.", "word " * 29 + "last."),
+        ("word " * 4 + "x" * 179 + ".", "word " * 4 + "x" * 179 + "."),
+        ("word " * 4 + "x" * 180 + ".", ""),
+        ("Lift the latch.", ""),
+        ("Lift the latch and move it", ""),
+        ("Lift the latch and move it! Next", "Lift the latch and move it!"),
+    ],
+)
+def test_only_complete_bounded_quotes_are_shown(text: str, expected: str) -> None:
+    (clip,) = moments(VIDEO, STEPS, (Subtitle(text, 12),), [(1, 1)])
+    assert clip.quote == expected
+
+
+def test_long_fragment_extends_across_rows_only_inside_playback() -> None:
+    first = "Next, you're going to wiggle back and"
+    lines = (Subtitle(first, 12), Subtitle("forth until", 14), Subtitle("it comes loose. Now", 17))
+    (clip,) = moments(VIDEO, STEPS, lines, [(1, 1)])
+    assert clip.quote == first + " forth until it comes loose."
+    bounded = (*lines[:2], Subtitle("it comes loose.", 43))
+    (clip,) = moments(VIDEO, STEPS, bounded, [(1, 1)])
+    assert clip.quote == ""

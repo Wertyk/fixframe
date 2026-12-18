@@ -18,10 +18,21 @@ test("renders the FixFrame heading", () => {
   );
   render(<App repair={repair} />);
 
+  expect(document.querySelectorAll(".features .repair-card")).toHaveLength(4);
+  expect(screen.getByText("about a second")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "from about $0.006 of data per repair; cached repeats cost $0",
+    ),
+  ).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(
+    /under a second|0\.9\s*s|the second it shows|Each step jumps/,
+  );
   const heading = screen.getByRole("heading", { level: 1 });
-  expect(heading.textContent).toBe("FixFrame");
+  expect(screen.getByText("FixFrame")).toBeTruthy();
+  expect(heading.textContent).toBe("Say what broke.Get the repair screen.");
   expect(screen.getByRole("textbox").getAttribute("placeholder")).toBe(
-    "What broke?",
+    "My kitchen faucet drips even when it’s off",
   );
   expect(screen.getByRole("button", { name: "Dripping faucet" })).toBeTruthy();
 });

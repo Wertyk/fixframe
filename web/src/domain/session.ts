@@ -15,14 +15,23 @@ export type Receipt = {
   shared: boolean;
   ok: boolean;
   estimated: boolean;
+  earlier?: boolean;
 };
 
 export function receiptTotal(receipts: Receipt[]) {
   return receipts.reduce((sum, receipt) => sum + receipt.micro_dollars, 0);
 }
 
+export type BuildTiming = {
+  startedAt: number;
+  recordedMs?: number;
+  doneMs?: number;
+  blocks: { name: string; ms: number }[];
+};
+
 type Request = { session: number; input: RepairInput };
 export type Screen = Request & {
+  timing: BuildTiming;
   program: string;
   beforeFix?: string;
   kind: "repair" | "stop";
@@ -30,7 +39,8 @@ export type Screen = Request & {
   receipts: Receipt[];
 };
 
-type Streaming = Request & {
+export type Streaming = Request & {
+  timing: BuildTiming;
   status: "streaming";
   screen?: Screen;
   program: string;
@@ -38,11 +48,19 @@ type Streaming = Request & {
   fixing?: boolean;
 };
 
+export type StepChange = {
+  plan: string;
+  step: number;
+  status: "pending" | "updated" | "failed";
+};
+
+type Settled = Request & { stepChange?: StepChange };
+
 export type RepairState =
   | { status: "idle"; session: 0; screen?: undefined }
   | Streaming
-  | (Request & { status: "shown"; screen: Screen })
-  | (Request & {
+  | (Settled & { status: "shown"; screen: Screen })
+  | (Settled & {
       status: "failed";
       screen?: Screen;
       message: string;
@@ -67,12 +85,17 @@ export function removePhoto(state: RepairState, file: File): RepairState {
   return { ...state, input };
 }
 
-export function begin(state: RepairState, input: RepairInput): Streaming {
+export function begin(
+  state: RepairState,
+  input: RepairInput,
+  startedAt = 0,
+): Streaming {
   return {
     status: "streaming",
     session: state.session + 1,
     input,
     screen: state.screen,
+    timing: { startedAt, blocks: [] },
     program: "",
     preview: null,
   };
@@ -105,6 +128,7 @@ export function finish(
   kind: Screen["kind"] | "invalid",
   approved: ApprovedQuery[] = [],
   program = state.program,
+  beforeFix?: string,
 ): RepairState {
   if (kind === "invalid")
     return fail(state, "This repair screen did not come out right. Try again.");
@@ -114,15 +138,25 @@ export function finish(
     session,
     input,
     screen: {
+      timing: state.timing,
       session,
       input,
       program,
       kind,
       approved,
-      receipts: [],
-      beforeFix: state.fixing ? state.program : undefined,
+      // Keep live purchases across committed screens, including a stop. A
+      // recording has its own historical bill, even when replayed twice.
+      receipts:
+        state.timing.recordedMs === undefined
+          ? (state.screen?.receipts ?? []).map(earlierReceipt)
+          : [],
+      beforeFix: kind === "repair" ? beforeFix : undefined,
     },
   };
+}
+
+function earlierReceipt(receipt: Receipt): Receipt {
+  return receipt.earlier ? receipt : { ...receipt, earlier: true };
 }
 
 export function addReceipts(
@@ -131,14 +165,17 @@ export function addReceipts(
   receipts: Receipt[],
 ): RepairState {
   if (
-    (state.status !== "shown" && state.status !== "failed") ||
-    state.screen?.kind !== "repair" ||
-    state.screen.session !== session
+    state.status === "idle" ||
+    !state.screen ||
+    session > state.screen.session ||
+    (state.screen.kind === "stop" && session === state.screen.session)
   )
     return state;
   const screen = state.screen;
+  const incoming =
+    screen.session === session ? receipts : receipts.map(earlierReceipt);
   return {
     ...state,
-    screen: { ...screen, receipts: [...screen.receipts, ...receipts] },
+    screen: { ...screen, receipts: [...screen.receipts, ...incoming] },
   };
 }

@@ -3,7 +3,7 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal, Protocol
@@ -15,6 +15,13 @@ _logger = logging.getLogger(__name__)
 type ErrorCode = Literal[
     "not_configured", "limit_reached", "no_credit", "rate_limited", "provider_failed", "timeout"
 ]
+
+
+type ClaimAttempt = Callable[[], Awaitable[bool]]
+
+
+class AttemptsExhausted(Exception):
+    """The owner of a pending call cannot submit it under its own allowance."""
 
 
 class ToolError(Exception):
@@ -88,6 +95,13 @@ def _shared(receipt: Receipt) -> Receipt:
     return replace(receipt, micro_dollars=0, shared=True, estimated=False)
 
 
+def _finished[T](tasks: dict[str, asyncio.Task[T]], key: str, done: asyncio.Task[T]) -> None:
+    if tasks.get(key) is done:
+        del tasks[key]
+    if not done.cancelled():
+        done.exception()  # Observe failures even if every waiter disconnected.
+
+
 @dataclass
 class PaidCalls[T]:
     provider: Provider
@@ -100,11 +114,21 @@ class PaidCalls[T]:
         default_factory=dict, init=False, repr=False
     )
 
+    _probes: dict[str, asyncio.Task[tuple[tuple[T, ...], Receipt] | None]] = field(
+        default_factory=dict, init=False, repr=False
+    )
+
     async def cached(
         self, endpoint: Endpoint, inputs: dict[str, object]
     ) -> tuple[tuple[T, ...], Receipt] | None:
         """Check availability without reserving funds or starting a provider call."""
-        return await self._cached(_cache_key(endpoint, inputs), endpoint)
+        key = _cache_key(endpoint, inputs)
+        task = self._probes.get(key)
+        if task is None:
+            task = asyncio.create_task(self._cached(key, endpoint))
+            self._probes[key] = task
+            task.add_done_callback(lambda done: _finished(self._probes, key, done))
+        return await asyncio.shield(task)
 
     async def _cached(self, key: str, endpoint: Endpoint) -> tuple[tuple[T, ...], Receipt] | None:
         started = self.clock_ns()
@@ -128,28 +152,28 @@ class PaidCalls[T]:
         endpoint: Endpoint,
         inputs: dict[str, object],
         parse: Callable[[object], tuple[T, ...]],
+        claim: ClaimAttempt | None = None,
     ) -> tuple[tuple[T, ...], Receipt]:
         key = _cache_key(endpoint, inputs)
         # Register before yielding, including the cache lookup in the shared task.
-        task = self._pending.get(key)
-        if task is not None:
+        while (task := self._pending.get(key)) is not None:
             try:
                 items, receipt = await asyncio.shield(task)
+            except AttemptsExhausted:
+                # A different search sharing this video may still have attempts.
+                # Retire the declined task even if its done callback is still queued.
+                _finished(self._pending, key, task)
+                continue
             except ToolError as error:
                 # The original exception belongs to the caller that paid.
                 receipts = tuple(_shared(receipt) for receipt in error.receipts)
                 raise ToolError(error.code, receipts=receipts) from None
             return items, _shared(receipt)
 
-        task = asyncio.create_task(self._run(key, endpoint, inputs, parse))
+        task = asyncio.create_task(self._run(key, endpoint, inputs, parse, claim))
         self._pending[key] = task
-        task.add_done_callback(lambda done: self._finished(key, done))
+        task.add_done_callback(lambda done: _finished(self._pending, key, done))
         return await asyncio.shield(task)
-
-    def _finished(self, key: str, task: asyncio.Task[tuple[tuple[T, ...], Receipt]]) -> None:
-        del self._pending[key]
-        if not task.cancelled():
-            task.exception()  # Observe failures even if every waiter disconnected.
 
     async def _run(
         self,
@@ -157,6 +181,7 @@ class PaidCalls[T]:
         endpoint: Endpoint,
         inputs: dict[str, object],
         parse: Callable[[object], tuple[T, ...]],
+        claim: ClaimAttempt | None = None,
     ) -> tuple[tuple[T, ...], Receipt]:
         started = self.clock_ns()
 
@@ -196,6 +221,14 @@ class PaidCalls[T]:
         maximum = endpoint.max_micro_dollars
         if not await self.ledger.reserve(day, maximum, self.daily_limit):
             raise ToolError("limit_reached")
+        # Only the owner of a funded cache miss spends a search attempt.
+        if claim is not None:
+            try:
+                if not await claim():
+                    raise AttemptsExhausted
+            except BaseException:
+                await self.ledger.settle(day, maximum, 0)
+                raise
         # A cancelled or interrupted submission can still be billed.
         cost = maximum
         try:

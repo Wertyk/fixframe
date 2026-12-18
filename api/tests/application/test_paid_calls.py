@@ -2,13 +2,13 @@ import asyncio
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from pydantic import TypeAdapter
 
-from app.application.paid_calls import Endpoint, PaidCalls, Run, ToolError
+from app.application.paid_calls import AttemptsExhausted, Endpoint, PaidCalls, Run, ToolError
 from app.domain.spending import Receipt
 from app.infrastructure.sqlite.store import SQLiteCache, SQLiteSpendLedger
 
@@ -290,3 +290,67 @@ async def test_unusable_billed_result_counts_and_is_never_cached(
     with pytest.raises(ToolError, match="limit_reached"):
         await calls.run(ENDPOINT, {}, parse)
     assert len(provider.requests) == 2
+
+
+async def test_attempt_only_claimed_by_owner_after_cache_and_money_checks(tmp_path: Path) -> None:
+    provider = Provider(cost=120)
+    calls = service(tmp_path / "store.db", provider, Clock(), limit=120)
+    claims = 0
+
+    async def claim() -> bool:
+        nonlocal claims
+        claims += 1
+        return True
+
+    first, shared = await asyncio.gather(
+        calls.run(ENDPOINT, {}, parse, claim), calls.run(ENDPOINT, {}, parse, claim)
+    )
+    assert first[1].micro_dollars == 120 and shared[1].shared
+    assert (await calls.run(ENDPOINT, {}, parse, claim))[1].cached
+    with pytest.raises(ToolError, match="limit_reached"):
+        await calls.run(ENDPOINT, {"other": True}, parse, claim)
+    assert claims == len(provider.requests) == 1
+
+
+async def test_denied_attempt_releases_reservation_for_a_different_search(tmp_path: Path) -> None:
+    provider = Provider(cost=120)
+    calls = service(tmp_path / "store.db", provider, Clock(), limit=120)
+
+    async def denied() -> bool:
+        return False
+
+    async def allowed() -> bool:
+        return True
+
+    exhausted = asyncio.create_task(calls.run(ENDPOINT, {}, parse, denied))
+    eligible = asyncio.create_task(calls.run(ENDPOINT, {}, parse, allowed))
+    with pytest.raises(AttemptsExhausted):
+        await exhausted
+    _, receipt = await eligible
+    assert receipt.micro_dollars == 120 and not receipt.shared
+    assert len(provider.requests) == 1
+
+
+async def test_search_arriving_during_declined_attempt_cleanup_can_submit(tmp_path: Path) -> None:
+    calls = service(tmp_path / "store.db", Provider(), Clock(), limit=120)
+    ledger = calls.ledger
+    arrivals: list[asyncio.Task[tuple[tuple[str, ...], Receipt]]] = []
+
+    async def claim() -> bool:
+        return bool(arrivals)
+
+    class Ledger:
+        async def reserve(self, day: date, maximum: int, daily_limit: int) -> bool:
+            return await ledger.reserve(day, maximum, daily_limit)
+
+        async def settle(self, day: date, maximum: int, actual: int) -> None:
+            await ledger.settle(day, maximum, actual)
+            if actual == 0:
+                # The next caller runs before the first task's done callback.
+                arrivals.append(asyncio.create_task(calls.run(ENDPOINT, {}, parse, claim)))
+
+    calls.ledger = Ledger()
+    with pytest.raises(AttemptsExhausted):
+        await calls.run(ENDPOINT, {}, parse, claim)
+    _, receipt = await arrivals[0]
+    assert receipt.micro_dollars == 70 and not receipt.shared

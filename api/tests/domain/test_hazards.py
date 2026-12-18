@@ -1,11 +1,13 @@
 import pytest
 
 from app.domain.hazards import Hazard, detect_hazard
+from tests.hazard_cases import REPORTS
 
 
 @pytest.mark.parametrize(
     ("phrase", "expected"),
     [
+        *REPORTS,
         ("smell of gas", Hazard.GAS),
         ("The kitchen smells like natural GAS", Hazard.GAS),
         ("I can smell propane at the grill", Hazard.GAS),
@@ -37,6 +39,31 @@ from app.domain.hazards import Hazard, detect_hazard
         ("The pilot went out and I smell", Hazard.GAS),
         ("My pilot light went out and I smell something", Hazard.GAS),
         ("Gas stove and exposed wiring", Hazard.GAS),
+        ("Gas is being released without a flame", Hazard.GAS),
+        ("Gas has been released", Hazard.GAS),
+        ("The stove is releasing a lot of gas", Hazard.GAS),
+        ("A carbon monoxide leak and leaking gas", Hazard.GAS),
+        ("There is a rupture in the propane tank", Hazard.GAS),
+        ("The gas supply has ruptured", Hazard.GAS),
+        ("The gas line has a puncture", Hazard.GAS),
+        ("A rupture in my gas supply line", Hazard.GAS),
+        ("I drilled into a gas pipe", Hazard.GAS),
+        ("Gas is coming out, it won't light and I see flames", Hazard.GAS),
+        ("Without a flame", None),
+        ("No flame from the stove", None),
+        ("No flames", None),
+        ("The stove won't light", None),
+        ("A flame won't light", None),
+        ("It won't light a flame", None),
+        ("I can't get a flame", None),
+        ("Without a blue flame", None),
+        ("There is no visible flame", None),
+        ("I see no flame", None),
+        ("No flame in the burner but I see flames in the oven", Hazard.FIRE),
+        ("Smoke alarm is blaring", Hazard.FIRE),
+        ("My smoke detector has gone off", Hazard.FIRE),
+        ("The smoke alarm started to beep", Hazard.FIRE),
+        ("Smoke coming out of the gas oven", Hazard.FIRE),
         ("Flames are coming out of the microwave", Hazard.FIRE),
         ("Flames coming out of the microwave", Hazard.FIRE),
         ("I can see flames behind the stove", Hazard.FIRE),
@@ -142,6 +169,15 @@ from app.domain.hazards import Hazard, detect_hazard
         ("Remove a load-bearing beam", Hazard.STRUCTURE),
         ("Cut the beam above my window", Hazard.STRUCTURE),
         ("Drill into a steel beam", Hazard.STRUCTURE),
+        ("Drill through the stud to hang the plant hook", Hazard.STRUCTURE),
+        ("Drill a pilot hole through a beam", Hazard.STRUCTURE),
+        ("Drill into the stud and cut the beam", Hazard.STRUCTURE),
+        ("Drill into the stud through the beam", Hazard.STRUCTURE),
+        ("Remove the stud with a stud finder", Hazard.STRUCTURE),
+        ("Drill a pilot hole into the stud and drive the screw", None),
+        ("Drill into the ceiling joist to hang the plant hook", None),
+        ("Drill a screw hole into the beam", None),
+        ("Remove the stud finder from the wall", None),
         ("I need to remove a joist", Hazard.STRUCTURE),
         ("Cutting a floor joist", Hazard.STRUCTURE),
         ("Drilling through ceiling joists", Hazard.STRUCTURE),
@@ -159,7 +195,6 @@ from app.domain.hazards import Hazard, detect_hazard
         ("A wheel on a gas grill", None),
         ("Replacing the wheels of my propane barbecue", None),
         ("A chirping smoke detector", None),
-        ("The smoke alarm is beeping again", None),
         ("A chirping smoke and carbon monoxide detector", None),
         ("Smoke-coloured tiles", None),
         ("Smoke colored bathroom tiles", None),
@@ -201,6 +236,29 @@ from app.domain.hazards import Hazard, detect_hazard
 def test_hazards(phrase: str, expected: Hazard | None) -> None:
     assert detect_hazard(phrase) is expected
     assert detect_hazard(None, phrase) is expected
+    if expected is not None:
+        _check_splits(phrase, expected)
+
+
+def _check_splits(phrase: str, expected: Hazard) -> None:
+    words = phrase.split()
+    for boundary in range(1, len(words)):
+        text, cause = " ".join(words[:boundary]), " ".join(words[boundary:])
+        assert detect_hazard(text, cause) is expected, (text, cause)
+
+
+def test_exceptions_cannot_swallow_a_warning_across_fields() -> None:
+    assert detect_hazard("spark plug", "sparks") == Hazard.ELECTRICITY
+    assert detect_hazard("sparks", "spark plug") == Hazard.ELECTRICITY
+    assert detect_hazard("spark", "plug") == Hazard.ELECTRICITY
+    assert detect_hazard("smoke", "colored tiles") == Hazard.FIRE
+    assert detect_hazard("Remove the stud", "finder") == Hazard.STRUCTURE
+    assert detect_hazard("Bare copper", "pipe") == Hazard.ELECTRICITY
+    assert detect_hazard("Open the breaker panel", "door to reset a breaker") == Hazard.ELECTRICITY
+    assert detect_hazard("I see a flame", "sensor") == Hazard.FIRE
+    assert detect_hazard("Without", "a flame") is None
+    assert detect_hazard("Water is dripping", "Into a wall outlet") == Hazard.ELECTRICITY
+    assert detect_hazard("There is a leak", "Carbon monoxide") == Hazard.CARBON_MONOXIDE
 
 
 @pytest.mark.parametrize(
@@ -216,8 +274,27 @@ def test_hazards(phrase: str, expected: Hazard | None) -> None:
         "CO levels are high",
         "My CO alarm is ringing",
         "The gas boiler is leaking carbon monoxide",
+        "CO 35 PPM",
+        "35 PPM",
+        "150ppm",
+        "My CO alarm keeps beeping",
+        "My CO alarm started to beep",
+        "My gas boiler is releasing carbon monoxide",
+        "CO detector just sounded",
+        "Carbon monoxide detector is going off",
+        "Carbon monoxide 150ppm",
+        "CO alarm is going off",
+        "My carbon monoxide alarm keeps going off",
+        "My CO detector is beeping",
+        "CO alarm is sounding",
+        "CO alarm activated",
+        "Carbon monoxide alarm started ringing",
+        "The CO alarm went off",
     ],
 )
 def test_carbon_monoxide(phrase: str) -> None:
     assert detect_hazard(phrase) == "carbon_monoxide"
     assert detect_hazard(None, phrase) == "carbon_monoxide"
+    _check_splits(phrase, Hazard.CARBON_MONOXIDE)
+    for lower in ("smoke", "the outlet is sparking", "a ceiling is sagging"):
+        assert detect_hazard(f"{phrase} and {lower}") == Hazard.CARBON_MONOXIDE

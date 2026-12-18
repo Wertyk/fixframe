@@ -5,37 +5,78 @@ const examples = [
   {
     label: "Dripping faucet",
     text: "My faucet drips even when it’s turned off.",
-    drawing: (
-      <>
-        <path d="M5 38h16M9 38V21a4 4 0 0 1 4-4h18a7 7 0 0 1 7 7v3h-7v-2a2 2 0 0 0-2-2H16v15M13 17v-6m-7 0h14M5 8v6m16-6v6" />
-        <path
-          className="detail"
-          d="M35 32c-1.6 2.7-4 5-4 7a4 4 0 0 0 8 0c0-2-2.4-4.3-4-7Z"
-        />
-      </>
-    ),
   },
   {
     label: "Squeaky door",
     text: "My bedroom door squeaks whenever I open it.",
-    drawing: (
-      <>
-        <path d="M8 40V8h24v32M8 8l17-4v40L8 40m11-15h1m-15 15h6m17 0h7" />
-        <path className="detail" d="m37 15 3-3m-3 9h6m-6 6 3 3" />
-      </>
-    ),
   },
-  {
-    label: "Wobbly chair",
-    text: "My wooden chair wobbles when I sit on it.",
-    drawing: (
-      <>
-        <path d="M11 39V7h22v18H10a2 2 0 0 0 0 4h26a2 2 0 0 0 0-4h-3v14M11 14h22m-15 0v11m8-11v11M14 29v10h-3m19-10v10h3" />
-        <path className="detail" d="m38 32 4-2m-5 7 5 1M6 17l-3-3m3 8-4 1" />
-      </>
-    ),
-  },
+  { label: "Wobbly chair", text: "My wooden chair wobbles when I sit on it." },
 ];
+
+export function StartIntro() {
+  return (
+    <>
+      <h1>
+        Say what broke.
+        <br />
+        <span className="text-accent">Get the repair screen.</span>
+      </h1>
+      <p>
+        See what might be wrong, what to make safe first and whether to call a
+        pro. Get repair steps with video clips and part prices when available.
+      </p>
+    </>
+  );
+}
+
+export function StartFooter() {
+  return (
+    <>
+      <section className="features">
+        <section className="repair-card">
+          <span className="mono text-accent">2:04</span>
+          <h2>Video clips for your steps</h2>
+          <p>
+            Jump to a moment found in the video's subtitles when a clip is
+            available.
+          </p>
+        </section>
+        <section className="repair-card">
+          <span className="mono text-safe">about a second</span>
+          <h2>Built live, piece by piece</h2>
+          <p>
+            That’s the average wait for the first block in our tests. OpenUI
+            streams in the rest.
+          </p>
+        </section>
+        <section className="repair-card">
+          <span className="mono text-safe">$5.85</span>
+          <h2>DIY or pro, in your numbers</h2>
+          <p>
+            A real Walmart price, the quote you got and what your hour is worth.
+            Code does the math.
+          </p>
+        </section>
+        <section className="repair-card">
+          <span className="mono text-accent">Stop</span>
+          <h2>Safety first, by rule</h2>
+          <p>
+            Gas, sparks and smoke get a stop screen before any model is asked.
+          </p>
+        </section>
+      </section>
+      <footer>
+        <span>
+          Parts from Walmart, videos from YouTube, pros from Google Maps, all
+          through Monid.
+        </span>
+        <span className="mono">
+          from about $0.006 of data per repair; cached repeats cost $0
+        </span>
+      </footer>
+    </>
+  );
+}
 
 function Photo({ file, remove }: { file: File; remove: () => void }) {
   const [url, setUrl] = useState<string>();
@@ -85,7 +126,7 @@ export function Entry({ draft, edit, submit }: EntryProps) {
         <input
           ref={field}
           aria-label="What broke?"
-          placeholder="What broke?"
+          placeholder="My kitchen faucet drips even when it’s off"
           type="text"
           value={text}
           maxLength={1000}
@@ -115,7 +156,10 @@ export function Entry({ draft, edit, submit }: EntryProps) {
           />
         </label>
         <button type="submit" className="primary" disabled={empty}>
-          Diagnose
+          Build my screen
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M5 12h14M13 6l6 6-6 6" />
+          </svg>
         </button>
       </div>
       {photo && <Photo file={photo} remove={() => edit({ text })} />}
@@ -125,26 +169,19 @@ export function Entry({ draft, edit, submit }: EntryProps) {
         </div>
       )}
       {empty && (
-        <fieldset className="examples">
-          <legend>Try an example</legend>
-          <div>
-            {examples.map(({ label, text, drawing }) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => submit({ text })}
-              >
-                <svg aria-hidden="true" viewBox="0 0 48 48">
-                  {drawing}
-                </svg>
-                {label}
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="m9 6 6 6-6 6" />
-                </svg>
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <div className="examples">
+          <span>Try</span>
+          {examples.map(({ label, text }) => (
+            <button
+              key={label}
+              type="button"
+              className="option-button"
+              onClick={() => submit({ text })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       )}
     </form>
   );

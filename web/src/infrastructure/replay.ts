@@ -3,6 +3,7 @@ import type {
   ScreenGateway,
   ToolGateway,
 } from "../application/ports";
+import { allowedAction } from "../domain/safety.ts";
 import { type ApprovedQuery, sameArguments } from "../domain/screen.ts";
 import type { RepairInput } from "../domain/session";
 
@@ -15,6 +16,25 @@ export type Recording = {
   events: (Exclude<ScreenEvent, { type: "error" }> & { ms: number })[];
   tools: (ApprovedQuery & { result: Awaited<ReturnType<ToolGateway>> })[];
 };
+
+export function safeToolData({
+  items,
+  receipts,
+  error,
+}: Awaited<ReturnType<ToolGateway>>) {
+  return (
+    items.every((item) => {
+      if (!item || typeof item !== "object") return false;
+      return Object.values(item).every(
+        (field) => typeof field !== "string" || allowedAction(field),
+      );
+    }) &&
+    (!error || allowedAction([error.code, error.message])) &&
+    receipts.every(({ provider, endpoint }) =>
+      allowedAction([provider, endpoint]),
+    )
+  );
+}
 
 function wait(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
@@ -29,7 +49,6 @@ function wait(ms: number, signal: AbortSignal) {
 }
 
 export function createReplay(recordings: Recording[]) {
-  // Both ports receive the same signal for the lifetime of a repair.
   const sessions = new WeakMap<AbortSignal, Recording>();
 
   const screens: ScreenGateway = async function* (input, signal) {
@@ -51,29 +70,34 @@ export function createReplay(recordings: Recording[]) {
     }
     sessions.set(signal, recording);
     const start = performance.now();
-    for (const { ms, ...event } of recording.events) {
+    for (const event of recording.events) {
       if (signal.aborted) return;
-      const remaining = ms - (performance.now() - start);
+      const remaining = event.ms - (performance.now() - start);
       if (remaining > 0) await wait(remaining, signal);
       if (signal.aborted) return;
       yield event;
     }
   };
 
-  const tools: ToolGateway = async (name, args, signal) => {
+  const tools: ToolGateway = async (
+    name,
+    args,
+    signal,
+    screenSignal = signal,
+  ) => {
     signal.throwIfAborted();
     const answer = sessions
-      .get(signal)
+      .get(screenSignal)
       ?.tools.find(
         (entry) => entry.tool === name && sameArguments(entry.args, args),
       );
-    return (
-      answer?.result ?? {
-        items: [],
-        receipts: [],
-        error: { code: "unavailable", message: "Tool unavailable." },
-      }
-    );
+    return answer && safeToolData(answer.result)
+      ? answer.result
+      : {
+          items: [],
+          receipts: [],
+          error: { code: "unavailable", message: "Tool unavailable." },
+        };
   };
 
   return { screens, tools };

@@ -1,0 +1,7 @@
+{
+  "gas": "Leave now and keep everyone out. Don't switch lights or appliances on or off and don't use a flame. Call your gas company's emergency line or 911 from outside.",
+  "carbon_monoxide": "Get everyone outside into fresh air now and call 911 or the fire department. Don't go back in until they say it is safe.",
+  "fire": "If there is smoke, fire, or a smoke alarm going off, get everyone out now and call 911 from outside. Don't go back in to check. If something only smells burnt and nothing is alarming, keep away from it, switch off its breaker only if you can reach it safely, and call a licensed electrician.",
+  "electricity": "Don't touch it. Switch off the breaker for that circuit only if you can do it safely, then call a licensed electrician. If someone got a shock and feels unwell, call 911.",
+  "structure": "Don't remove, cut or drill it. Have a structural engineer or a licensed contractor check it first. If a ceiling is sagging, keep everyone out of the room below it."
+}
